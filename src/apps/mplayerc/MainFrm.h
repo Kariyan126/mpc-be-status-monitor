@@ -1,4 +1,4 @@
-/*
+﻿/*
  * (C) 2003-2006 Gabest
  * (C) 2006-2025 see Authors.txt
  *
@@ -397,6 +397,10 @@ public:
 		TIMER_DM_AUTOCHANGING,
 		TIMER_PAUSE
 	};
+
+	afx_msg LRESULT OnGetPlaybackState(WPARAM wParam, LPARAM lParam);
+
+	OAFilterState GetMediaState() const;
 
 	void SetColorMenu();
 	void SetColorMenu(CMenu& menu);

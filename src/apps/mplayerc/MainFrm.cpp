@@ -1,4 +1,4 @@
-/*
+﻿/*
  * (C) 2003-2006 Gabest
  * (C) 2006-2025 see Authors.txt
  *
@@ -144,12 +144,39 @@ static LPCWSTR s_strPlayerTitle = "MPC-BE "
 #endif
 	;
 
+#define WM_GET_PLAYBACK_STATE (WM_USER + 200)
+
+OAFilterState CMainFrame::GetMediaState() const
+{
+	if (m_pMC) {
+		OAFilterState state = State_Stopped;
+		if (SUCCEEDED(m_pMC->GetState(0, &state))) {
+			return state;
+		}
+	}
+	return State_Stopped;
+}
+
+// WM_GET_PLAYBACK_STATE メッセージハンドラ
+LRESULT CMainFrame::OnGetPlaybackState(WPARAM wParam, LPARAM lParam)
+{
+	OAFilterState state = GetMediaState();
+	switch (state) {
+	case State_Running: return 1; // 再生中
+	case State_Paused:  return 2; // 一時停止
+	case State_Stopped: return 0; // 停止
+	default:            return 0; // 不明
+	}
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // CMainFrame
 
 IMPLEMENT_DYNAMIC(CMainFrame, CFrameWnd)
 
 BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
+	ON_MESSAGE(WM_GET_PLAYBACK_STATE, OnGetPlaybackState)
+
 	ON_MESSAGE(WM_MPCVR_SWITCH_FULLSCREEN, OnMPCVRSwitchFullscreen)
 	ON_MESSAGE(WM_DXVASTATE_CHANGE, OnDXVAStateChange)
 
@@ -7863,7 +7890,7 @@ void CMainFrame::OnViewRotate(UINT nID)
 			}
 
 			CString info;
-			info.Format(L"Rotation: %d�", rotation);
+			info.Format(L"Rotation: %dｰ", rotation);
 			SendStatusMessage(info, 3000);
 		}
 	}
@@ -20943,3 +20970,6 @@ void CMainFrame::SaveHistory()
 		historyFile.SaveSessionInfo(m_SessionInfo);
 	}
 }
+
+
+
