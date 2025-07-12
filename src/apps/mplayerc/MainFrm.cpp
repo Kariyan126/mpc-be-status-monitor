@@ -97,6 +97,8 @@ namespace LAVVideo
 #include "Version.h"
 #include "Win10Api.h"
 
+#include <cmath>
+
 #define DEFCLIENTW		292
 #define DEFCLIENTH		200
 #define MENUBARBREAK	30
@@ -144,7 +146,7 @@ static LPCWSTR s_strPlayerTitle = "MPC-BE "
 #endif
 	;
 
-#define WM_GET_PLAYBACK_STATE (WM_USER + 200)
+#define WM_GET_PLAYBACK_STATE (WM_USER + 100)
 
 OAFilterState CMainFrame::GetMediaState() const
 {
@@ -162,11 +164,88 @@ LRESULT CMainFrame::OnGetPlaybackState(WPARAM wParam, LPARAM lParam)
 {
 	OAFilterState state = GetMediaState();
 	switch (state) {
-	case State_Running: return 1; // 再生中
-	case State_Paused:  return 2; // 一時停止
-	case State_Stopped: return 0; // 停止
-	default:            return 0; // 不明
+	case State_Running: return 1;
+	case State_Paused:  return 2;
+	case State_Stopped: return 0;
+	default:            return 0;
 	}
+}
+
+#define WM_GET_CURFILENAME (WM_APP + 100)
+
+LRESULT CMainFrame::OnGetCurFileName(WPARAM wParam, LPARAM lParam)
+{
+	CStringW strFileName = GetCurFileName();
+	if (strFileName.IsEmpty()) {
+		return 0;
+	}
+
+	HWND hCaller = (HWND)wParam;
+	if (!::IsWindow(hCaller)) {
+		return 0;
+	}
+
+	CW2A utf8Str(strFileName, CP_UTF8);
+	std::string result(utf8Str);
+
+	COPYDATASTRUCT cds = {};
+	cds.dwData = WM_GET_CURFILENAME;
+	cds.cbData = static_cast<DWORD>(result.size() + 1);
+	cds.lpData = (void*)result.c_str();
+
+	::SendMessage(hCaller, WM_COPYDATA, (WPARAM)m_hWnd, (LPARAM)&cds);
+
+	return 1;
+}
+
+#define WM_GET_CURVOLUME (WM_APP + 101)
+
+LRESULT CMainFrame::OnGetCurVolume(WPARAM wParam, LPARAM lParam)
+{
+	return m_wndToolBar.GetVolume();
+}
+
+#define WM_GET_CURFILEDURATION (WM_APP + 102)
+
+LRESULT CMainFrame::OnGetCurFileDuration(WPARAM wParam, LPARAM lParam)
+{
+	HWND hCaller = (HWND)wParam;
+	if (!::IsWindow(hCaller)) {
+		return 0;
+	}
+
+	REFERENCE_TIME rtDur = GetDur();
+	if (rtDur == INVALID_TIME) {
+		return 0;
+	}
+
+	double totalSec = static_cast<double>(rtDur) / 10000000.0;
+	int hours = static_cast<int>(totalSec / 3600);
+	int minutes = static_cast<int>(fmod(totalSec, 3600) / 60);
+	double seconds = fmod(totalSec, 60);
+
+	CStringW strDuration;
+	strDuration.Format(L"%02d:%02d:%06.3f", hours, minutes, seconds);
+
+	CW2A utf8Str(strDuration, CP_UTF8);
+	std::string result(utf8Str);
+
+	COPYDATASTRUCT cds = {};
+	cds.dwData = WM_GET_CURFILEDURATION; // 識別コード
+	cds.cbData = static_cast<DWORD>(result.size() + 1);
+	cds.lpData = (void*)result.c_str();
+
+	::SendMessage(hCaller, WM_COPYDATA, (WPARAM)m_hWnd, (LPARAM)&cds);
+	return 1;
+}
+
+#define WM_SET_VOLUME (WM_APP + 103)
+
+LRESULT CMainFrame::OnSetVolume(WPARAM wParam, LPARAM lParam)
+{
+	int guiVolume = (int)wParam;
+	m_wndToolBar.SetVolume(guiVolume);
+	return 1;
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -176,6 +255,10 @@ IMPLEMENT_DYNAMIC(CMainFrame, CFrameWnd)
 
 BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_MESSAGE(WM_GET_PLAYBACK_STATE, OnGetPlaybackState)
+	ON_MESSAGE(WM_GET_CURFILENAME, OnGetCurFileName)
+	ON_MESSAGE(WM_GET_CURVOLUME, OnGetCurVolume)
+	ON_MESSAGE(WM_GET_CURFILEDURATION, OnGetCurFileDuration)
+	ON_MESSAGE(WM_SET_VOLUME, OnSetVolume)
 
 	ON_MESSAGE(WM_MPCVR_SWITCH_FULLSCREEN, OnMPCVRSwitchFullscreen)
 	ON_MESSAGE(WM_DXVASTATE_CHANGE, OnDXVAStateChange)

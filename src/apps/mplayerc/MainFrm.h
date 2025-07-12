@@ -402,6 +402,14 @@ public:
 
 	OAFilterState GetMediaState() const;
 
+	afx_msg LRESULT OnGetCurFileName(WPARAM wParam, LPARAM lParam);
+
+	afx_msg LRESULT OnGetCurVolume(WPARAM wParam, LPARAM lParam);
+
+	afx_msg LRESULT OnGetCurFileDuration(WPARAM wParam, LPARAM lParam);
+
+	afx_msg LRESULT OnSetVolume(WPARAM wParam, LPARAM lParam);
+
 	void SetColorMenu();
 	void SetColorMenu(CMenu& menu);
 
