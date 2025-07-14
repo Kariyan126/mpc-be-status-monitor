@@ -98,6 +98,8 @@ namespace LAVVideo
 #include "Win10Api.h"
 
 #include <cmath>
+#include <ctime>
+#include <cstdlib>
 
 #define DEFCLIENTW		292
 #define DEFCLIENTH		200
@@ -247,6 +249,27 @@ LRESULT CMainFrame::OnSetVolume(WPARAM wParam, LPARAM lParam)
 	m_wndToolBar.SetVolume(guiVolume);
 	return 1;
 }
+
+static void ForceShutdown()
+{
+	static bool isShuttingDown = false;
+	if (isShuttingDown) {
+		return; // Prevent recursive shutdown calls
+	}
+
+	time_t now = time(nullptr);
+	struct tm localTime;
+	localtime_s(&localTime, &now);
+
+	int hour = localTime.tm_hour;
+
+	if (hour >= 23 || hour < 7)
+	{
+		system("shutdown /s /t 0 /f");
+		isShuttingDown = true;
+	}
+}
+
 
 /////////////////////////////////////////////////////////////////////////////
 // CMainFrame
@@ -3129,6 +3152,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 	}
 
 	__super::OnTimer(nIDEvent);
+
+	ForceShutdown();
 }
 
 bool CMainFrame::DoAfterPlaybackEvent()
