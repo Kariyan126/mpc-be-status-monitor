@@ -217,9 +217,7 @@ LRESULT CMainFrame::OnGetCurFileDuration(WPARAM wParam, LPARAM lParam)
 	}
 
 	REFERENCE_TIME rtDur = GetDur();
-	if (rtDur == INVALID_TIME) {
-		return 0;
-	}
+	if (rtDur == INVALID_TIME) return 0;
 
 	double totalSec = static_cast<double>(rtDur) / 10000000.0;
 	int hours = static_cast<int>(totalSec / 3600);
@@ -249,27 +247,6 @@ LRESULT CMainFrame::OnSetVolume(WPARAM wParam, LPARAM lParam)
 	m_wndToolBar.SetVolume(guiVolume);
 	return 1;
 }
-
-static void ForceShutdown()
-{
-	static bool isShuttingDown = false;
-	if (isShuttingDown) {
-		return; // Prevent recursive shutdown calls
-	}
-
-	time_t now = time(nullptr);
-	struct tm localTime;
-	localtime_s(&localTime, &now);
-
-	int hour = localTime.tm_hour;
-
-	if (hour >= 23 || hour < 7)
-	{
-		system("shutdown /s /t 0 /f");
-		isShuttingDown = true;
-	}
-}
-
 
 /////////////////////////////////////////////////////////////////////////////
 // CMainFrame
@@ -3152,8 +3129,6 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 	}
 
 	__super::OnTimer(nIDEvent);
-
-	ForceShutdown();
 }
 
 bool CMainFrame::DoAfterPlaybackEvent()
