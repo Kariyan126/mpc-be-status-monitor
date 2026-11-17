@@ -101,84 +101,82 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="..\resource.h">
+    <ClInclude Include="..\mplayerc\resource.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\res\ani.avi">
+    <None Include="..\mplayerc\res\ani.avi" />
+    <None Include="..\mplayerc\res\icon.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\icon.ico">
+    <None Include="..\mplayerc\res\Icon_114.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\Icon_114.ico">
+    <None Include="..\mplayerc\res\Icon_116.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\Icon_116.ico">
+    <None Include="..\mplayerc\res\Icon_41.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\Icon_41.ico">
+    <None Include="..\mplayerc\res\logo.0.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.0.png">
+    <None Include="..\mplayerc\res\logo.1.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.1.png">
+    <None Include="..\mplayerc\res\logo.1_x64.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.1_x64.png">
+    <None Include="..\mplayerc\res\logo.2.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.2.png">
+    <None Include="..\mplayerc\res\logo.2_x64.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.2_x64.png">
+    <None Include="..\mplayerc\res\logo.3.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\mono.bmp">
+    <None Include="..\mplayerc\res\logo.3_x64.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\multi.ico">
+    <None Include="..\mplayerc\res\mono.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\noaudio.bmp">
+    <None Include="..\mplayerc\res\multi.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\onoff.bmp">
+    <None Include="..\mplayerc\res\noaudio.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\single.ico">
+    <None Include="..\mplayerc\res\onoff.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\stereo.bmp">
+    <None Include="..\mplayerc\res\single.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\streamtypes.bmp">
+    <None Include="..\mplayerc\res\stereo.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\tb_pause_16.ico">
+    <None Include="..\mplayerc\res\streamtypes.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\tb_play_16.ico">
+    <None Include="..\mplayerc\res\tb_pause_16.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\tb_stop_16.ico">
+    <None Include="..\mplayerc\res\tb_play_16.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.3.png">
+    <None Include="..\mplayerc\res\tb_stop_16.ico">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\logo.3_x64.png">
+    <None Include="..\mplayerc\res\toolbar.bmp">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\toolbar.bmp">
+    <None Include="..\mplayerc\res\toolbar.png">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="..\res\toolbar.png">
-      <Filter>Resource Files</Filter>
-    </None>
-    <None Include="..\res\Toolbarw7.png">
+    <None Include="..\mplayerc\res\Toolbarw7.png">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

@@ -93,6 +93,10 @@
     <ClCompile Include="source\decore\sse\sse.c">
       <Filter>common\sse</Filter>
     </ClCompile>
+    <ClCompile Include="source\decoder\bitstream.c" />
+    <ClCompile Include="source\decoder\dec_util.c" />
+    <ClCompile Include="source\decoder\parser.c" />
+    <ClCompile Include="source\decoder\uavs3d.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="source\decore\com_def.h">
@@ -128,5 +132,10 @@
     <ClInclude Include="source\decore\sse\sse.h">
       <Filter>common\sse</Filter>
     </ClInclude>
+    <ClInclude Include="source\decoder\bitstream.h" />
+    <ClInclude Include="source\decoder\dec_type.h" />
+    <ClInclude Include="source\decoder\dec_util.h" />
+    <ClInclude Include="source\decoder\parser.h" />
+    <ClInclude Include="source\decoder\uavs3d.h" />
   </ItemGroup>
 </Project>
