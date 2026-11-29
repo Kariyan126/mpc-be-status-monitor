@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2022 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -51,7 +51,8 @@ class __declspec(uuid("39F81046-93AC-486D-882F-4ADD1CB068C6"))
 		int h = 0;
 		int pitch = 0;
 		BYTE* buf_base = nullptr;;
-		BYTE* buf[6] = {};
+		BYTE* buf[3] = {};
+		BYTE* buf2[3] = {};
 		REFERENCE_TIME rtStart = 0;
 		REFERENCE_TIME rtStop = 0;
 		uint32_t flags = 0;
@@ -69,15 +70,16 @@ class __declspec(uuid("39F81046-93AC-486D-882F-4ADD1CB068C6"))
 			BYTE* p = buf_base;
 			buf[0] = p;
 			p += (size + 31) & ~31;
-			buf[3] = p;
-			p += (size + 31) & ~31;
 			buf[1] = p;
-			p += (size/4 + 31) & ~31;
-			buf[4] = p;
 			p += (size/4 + 31) & ~31;
 			buf[2] = p;
 			p += (size/4 + 31) & ~31;
-			buf[5] = p;
+
+			buf2[0] = p;
+			p += (size + 31) & ~31;
+			buf2[1] = p;
+			p += (size/4 + 31) & ~31;
+			buf2[2] = p;
 			p += (size/4 + 31) & ~31;
 		}
 		void Free() {
@@ -102,7 +104,7 @@ protected:
 	virtual void GetOutputSize(int& w, int& h, int& arx, int& ary) override;
 	virtual HRESULT Transform(IMediaSample* pIn) override;
 	virtual bool IsVideoInterlaced() override { return IsInterlacedEnabled(); }
-	virtual void GetOutputFormats(int& nNumber, VIDEO_OUTPUT_FORMATS** ppFormats) override;
+	virtual void GetOutputFormats(int& nNumber, VFormatDesc** ppFormats) override;
 
 public:
 	CMpeg2DecFilter(LPUNKNOWN lpunk, HRESULT* phr);
@@ -214,9 +216,9 @@ class CSubpicInputPin : public CMpeg2DecInputPin
 	AM_PROPERTY_COMPOSIT_ON m_spon = TRUE;
 	AM_DVD_YUV m_sppal[16];
 	bool m_fsppal = false;
-	std::unique_ptr<AM_PROPERTY_SPHLI> m_sphli; // temp
+	std::unique_ptr<AM_PROPERTY_SPHLI> m_sphli; // from AM_PROPERTY_DVDSUBPIC_HLI
 
-	class spu : public std::vector<BYTE>
+	class dvdspu final
 	{
 	public:
 		bool m_fForced = false;
@@ -224,47 +226,22 @@ class CSubpicInputPin : public CMpeg2DecInputPin
 		REFERENCE_TIME m_rtStop = 0;
 		uint32_t m_offset[2] = {};
 		AM_PROPERTY_SPHLI m_sphli = {}; // parsed
-		std::unique_ptr<AM_PROPERTY_SPHLI> m_psphli; // for the menu (optional)
-		virtual ~spu() {}
-		virtual bool Parse() PURE;
-		virtual void Render(REFERENCE_TIME rt, BYTE** p, int w, int h, AM_DVD_YUV* sppal, bool fsppal) PURE;
-	};
 
-	class dvdspu : public spu
-	{
-	public:
 		struct offset_t {
-			REFERENCE_TIME rt;
-			AM_PROPERTY_SPHLI sphli;
+			REFERENCE_TIME rt = 0;
+			AM_PROPERTY_SPHLI sphli = {};
 		};
 		std::list<offset_t> m_offsets;
-		bool Parse() override;
-		void Render(REFERENCE_TIME rt, BYTE** p, int w, int h, AM_DVD_YUV* sppal, bool fsppal) override;
+
+		std::vector<BYTE> m_data;
+
+		dvdspu() = default;
+		~dvdspu() = default;
+		bool Parse();
+		void Render(REFERENCE_TIME rt, BYTE** p, int w, int h, AM_DVD_YUV* sppal, bool fsppal, const AM_PROPERTY_SPHLI* psphli);
 	};
 
-	class cvdspu : public spu
-	{
-	public:
-		AM_DVD_YUV m_sppal[2][4];
-		cvdspu() {
-			memset(m_sppal, 0, sizeof(m_sppal));
-		}
-		bool Parse() override;
-		void Render(REFERENCE_TIME rt, BYTE** p, int w, int h, AM_DVD_YUV* sppal, bool fsppal) override;
-	};
-
-	class svcdspu : public spu
-	{
-	public:
-		AM_DVD_YUV m_sppal[4];
-		svcdspu() {
-			memset(m_sppal, 0, sizeof(m_sppal));
-		}
-		bool Parse() override;
-		void Render(REFERENCE_TIME rt, BYTE** p, int w, int h, AM_DVD_YUV* sppal, bool fsppal) override;
-	};
-
-	std::list<std::unique_ptr<spu>> m_sps;
+	std::list<std::unique_ptr<dvdspu>> m_dvdspus;
 
 protected:
 	HRESULT Transform(IMediaSample* pSample) override;

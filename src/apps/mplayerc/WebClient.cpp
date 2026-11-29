@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -166,7 +166,8 @@ void CWebClientSocket::Header()
 							std::list<CString> sl2;
 							Explode(item, sl2, L'=', 2);
 							if (sl2.size() == 2) {
-								m_post[sl2.front().MakeLower()] = UTF8ToWStr(UrlDecode(TToA(sl2.back())));
+								Unescape(sl2.back());
+								m_post[sl2.front().MakeLower()] = sl2.back();
 							} else {
 								m_post[sl2.front().MakeLower()].Empty();
 							}
@@ -205,7 +206,8 @@ void CWebClientSocket::Header()
 				std::list<CString> sl2;
 				Explode(item, sl2, L'=', 2);
 				if (sl2.size() == 2) {
-					m_get[sl2.front()] = UTF8ToWStr(UrlDecode(TToA(sl2.back())));
+					Unescape(sl2.back());
+					m_get[sl2.front()] = sl2.back();
 				} else {
 					m_get[sl2.front()].Empty();
 				}
@@ -707,22 +709,17 @@ bool CWebClientSocket::OnVariables(CStringA& hdr, CStringA& body, CStringA& mime
 			if (IsVideoRenderer(pBF)) {
 				BeginEnumPins(pBF, pEP, pPin) {
 					CMediaType mt;
-					if (SUCCEEDED(pPin->ConnectionMediaType(&mt))) {
-						if (mt.majortype == MEDIATYPE_Video && (mt.formattype == FORMAT_VideoInfo2 || mt.formattype == FORMAT_MPEG2_VIDEO) && mt.pbFormat) {
-							const auto vih2 = (VIDEOINFOHEADER2*)mt.pbFormat;
-							HDR = L"Unknown";
-							if (vih2->dwControlFlags & (AMCONTROL_USED | AMCONTROL_COLORINFO_PRESENT)) {
-								DXVA2_ExtendedFormat exfmt;
-								exfmt.value = vih2->dwControlFlags;
-								switch (exfmt.VideoTransferFunction) {
-									case MFVideoTransFunc_2084: HDR = L"HDR";      break;
-									case MFVideoTransFunc_HLG:  HDR = L"HDR(HLG)"; break;
-									default:                    HDR = L"SDR";      break;
-								}
+					if (SUCCEEDED(pPin->ConnectionMediaType(&mt)) && mt.majortype == MEDIATYPE_Video && mt.pbFormat) {
+						DXVA2_ExtendedFormat exfmt;
+						exfmt.value = GetExColorInfo(&mt);
+						if (exfmt.value) {
+							switch (exfmt.VideoTransferFunction) {
+							case MFVideoTransFunc_2084: HDR = L"HDR";      break;
+							case MFVideoTransFunc_HLG:  HDR = L"HDR(HLG)"; break;
+							default:                    HDR = L"SDR";      break;
 							}
-
-							break;
 						}
+						break;
 					}
 				}
 				EndEnumPins;

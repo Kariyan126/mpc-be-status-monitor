@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -527,12 +527,12 @@ bool CBaseSplitterFileEx::Read(aachdr& h, int len, CMediaType* pmt, bool find_sy
 			h.crc = (WORD)BitRead(16);
 		}
 
-		if (h.channel_index < 8) {
-			static const BYTE channels[8] = { 0, 1, 2, 3, 4, 5, 6, 8 };
-			h.channels = channels[h.channel_index];
-		}
+		h.adts_header_size = (h.fcrc == 0 ? 9 : 7);
 
-		if (pmt && h.channel_index == 0 && h.profile == 2 && !h.no_raw_data_blocks_in_frame && len > (h.fcrc == 0 ? 9 : 7)) { // AAC LC only
+		static const BYTE channels[8] = { 0, 1, 2, 3, 4, 5, 6, 8 };
+		h.channels = channels[h.channel_index];
+
+		if (pmt && h.channel_index == 0 && h.profile == 2 && !h.no_raw_data_blocks_in_frame && len > h.adts_header_size) { // AAC LC only
 			const __int64 adts_header_end = GetPos();
 			const BYTE element_type = BitRead(3);
 			if (element_type == 0x05) { // program config element
@@ -555,7 +555,7 @@ bool CBaseSplitterFileEx::Read(aachdr& h, int len, CMediaType* pmt, bool find_sy
 			Seek(adts_header_end);
 		}
 
-		if (h.layer != 0 || h.freq > 12 || h.aac_frame_length <= (h.fcrc == 0 ? 9 : 7) || h.channel_index >= 8) {
+		if (h.layer != 0 || h.freq > 12 || h.aac_frame_length <= h.adts_header_size) {
 			AGAIN_OR_EXIT
 		}
 
@@ -564,7 +564,7 @@ bool CBaseSplitterFileEx::Read(aachdr& h, int len, CMediaType* pmt, bool find_sy
 
 	static int freq[] = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350 };
 	h.Samplerate = freq[h.freq];
-	h.FrameSize = h.aac_frame_length - (h.fcrc == 0 ? 9 : 7);
+	h.FrameSize = h.aac_frame_length - h.adts_header_size;
 	h.FrameSamples = 1024; // ok?
 	h.rtDuration = 10000000i64 * h.FrameSamples / h.Samplerate;
 
@@ -769,19 +769,62 @@ bool CBaseSplitterFileEx::Read(ac3hdr& h, int len, CMediaType* pmt, bool find_sy
 	return true;
 }
 
-bool CBaseSplitterFileEx::Read(ac4hdr& h, int len, CMediaType* pmt)
+bool CBaseSplitterFileEx::Read(ac4hdr& h, int len, CMediaType* pmt, bool find_sync)
 {
-	memset(&h, 0, sizeof(h));
+	h = {};
 
-	h.sync = BitRead(16);
-	if (!(h.sync == 0xAC40 || h.sync == 0xAC41)) {
+	if (find_sync) {
+		uint16_t sync = BitRead(16, true);
+		for (; len >= 7 && sync != AC4_SYNC_WORD && sync != AC4_SYNC_WORD_CRC; len--) {
+			BitRead(8);
+			sync = BitRead(16, true);
+		}
+	}
+
+	if (len < 8) {
 		return false;
 	}
-	const int frame_size = BitRead(16);
-	if (frame_size == 0xFFFF) {
-		Skip(3);
+
+	h.sync = BitRead(16, true);
+	if (!(h.sync == AC4_SYNC_WORD || h.sync == AC4_SYNC_WORD_CRC)) {
+		return false;
 	}
-	h.bitstream_version = BitRead(2);
+
+	auto pos = GetPos();
+
+	len = std::min(128, len);
+	auto buffer = std::make_unique<uint8_t[]>(len);
+	if (FAILED(ByteRead(buffer.get(), len))) {
+		return false;
+	}
+
+	Seek(pos);
+
+	audioframe_t frame;
+	if (!ParseAC4Header(buffer.get(), len, &frame)) {
+		return false;
+	}
+
+	h.channels = frame.channels;
+	h.samplerate = frame.samplerate;
+	h.objectCoding = !!frame.param1;
+
+	h.FrameSize = frame.size;
+	h.FrameSamples = frame.samples;
+	h.rtDuration = 10000000i64 * h.FrameSamples / h.samplerate;
+
+	if (pmt) {
+		WAVEFORMATEX wfe = {};
+		wfe.wFormatTag = WAVE_FORMAT_UNKNOWN;
+		wfe.nChannels = h.channels;
+		wfe.nSamplesPerSec = h.samplerate;
+		wfe.nBlockAlign = 1;
+
+		pmt->majortype = MEDIATYPE_Audio;
+		pmt->subtype = MEDIASUBTYPE_DOLBY_AC4;
+		pmt->formattype = FORMAT_WaveFormatEx;
+		pmt->SetFormat((BYTE*)&wfe, sizeof(wfe));
+	}
 
 	return true;
 }
@@ -1026,13 +1069,13 @@ bool CBaseSplitterFileEx::Read(ps2audhdr& h, CMediaType* pmt)
 
 		if (tag == 'SShd') {
 			BitRead(32);
-			ByteRead((BYTE*)&size, sizeof(size));
+			ByteRead(&size, sizeof(size));
 			ASSERT(size == 0x18);
 			Seek(GetPos());
-			ByteRead((BYTE*)&h, sizeof(h));
+			ByteRead(&h, sizeof(h));
 		} else if (tag == 'SSbd') {
 			BitRead(32);
-			ByteRead((BYTE*)&size, sizeof(size));
+			ByteRead(&size, sizeof(size));
 			break;
 		}
 	}
@@ -1350,10 +1393,10 @@ bool CBaseSplitterFileEx::Read(avchdr& h, std::vector<BYTE>& pData, CMediaType* 
 			switch (nalu_type) {
 				case NALU_TYPE_SUBSET_SPS:
 					subset_sps = true;
+					sps_present++;
+					break;
 				case NALU_TYPE_SPS:
-					if (nalu_type == NALU_TYPE_SPS) {
-						sps = true;
-					}
+					sps = true;
 					sps_present++;
 					break;
 				case NALU_TYPE_PPS:
@@ -1415,7 +1458,7 @@ bool CBaseSplitterFileEx::Read(avchdr& h, std::vector<BYTE>& pData, CMediaType* 
 								if (subset_sps_present) continue;
 								subset_sps_present++;
 								idx = 1;
-							} else if (nalu_type == NALU_TYPE_PPS) {
+							} else {
 								if (pps_present) continue;
 								pps_present++;
 								idx = 2;
@@ -1440,7 +1483,7 @@ bool CBaseSplitterFileEx::Read(avchdr& h, std::vector<BYTE>& pData, CMediaType* 
 							if (IS_SPS(nalu_type)) {
 								if (sps_present) continue;
 								sps_present++;
-							} else if (nalu_type == NALU_TYPE_PPS) {
+							} else {
 								if (pps_present) continue;
 								pps_present++;
 							}
@@ -1589,7 +1632,7 @@ bool CBaseSplitterFileEx::Read(hevchdr& h, std::vector<BYTE>& pData, CMediaType*
 							} else if (nalu_type == NALU_TYPE_HEVC_SPS) {
 								if (sps_present) continue;
 								sps_present++;
-							} else if (nalu_type == NALU_TYPE_HEVC_PPS) {
+							} else {
 								if (pps_present) continue;
 								pps_present++;
 							}
@@ -1991,7 +2034,7 @@ bool CBaseSplitterFileEx::Read(mpeg4videohdr& h, int len, CMediaType* pmt/* = nu
 
 		mvih->cbSequenceHeader = extralen;
 		Seek(extrapos);
-		ByteRead((BYTE*)mvih->dwSequenceHeader, extralen);
+		ByteRead(mvih->dwSequenceHeader, extralen);
 	}
 
 	return true;
@@ -2208,7 +2251,7 @@ bool CBaseSplitterFileEx::ReadDVDLPCMHdr(CMediaType* pmt)
 		UINT8 drc;            // 0x80: off
 	} h;
 
-	if (S_OK != ByteRead((BYTE*)&h, sizeof(h))) {
+	if (S_OK != ByteRead(&h, sizeof(h))) {
 		memset(&h, 0, sizeof(h));
 		return false;
 	}
@@ -2257,7 +2300,7 @@ bool CBaseSplitterFileEx::ReadDVDALPCMHdr(CMediaType* pmt)
 		UINT8  unknown3;        // Unknown - e.g. 0x80
 	} h;
 
-	if (S_OK != ByteRead((BYTE*)&h, sizeof(h))) {
+	if (S_OK != ByteRead(&h, sizeof(h))) {
 		memset(&h, 0, sizeof(h));
 		return false;
 	}
@@ -2334,7 +2377,7 @@ bool CBaseSplitterFileEx::ReadHDMVLPCMHdr(CMediaType* pmt)
 		UINT8  bitpersample:2;
 	} h;
 
-	if (S_OK != ByteRead((BYTE*)&h, sizeof(h))) {
+	if (S_OK != ByteRead(&h, sizeof(h))) {
 		memset(&h, 0, sizeof(h));
 		return false;
 	}

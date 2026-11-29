@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -24,6 +24,11 @@
 #include "PPageFileInfoSheet.h"
 #include "PPageFileMediaInfo.h"
 #include "FileDialogs.h"
+#include "controls/DarkTheme.h"
+
+// windowsx.h defines a function-like SubclassWindow(hwnd, lpfn) macro that collides with
+// CWnd::SubclassWindow(HWND); undef it so the MFC method call below parses correctly.
+#undef SubclassWindow
 
 IMPLEMENT_DYNAMIC(CMPCPropertySheet, CPropertySheet)
 CMPCPropertySheet::CMPCPropertySheet(LPCWSTR pszCaption, CWnd* pParentWnd, UINT iSelectPage)
@@ -34,25 +39,20 @@ CMPCPropertySheet::CMPCPropertySheet(LPCWSTR pszCaption, CWnd* pParentWnd, UINT 
 // CPPageFileInfoSheet
 
 IMPLEMENT_DYNAMIC(CPPageFileInfoSheet, CMPCPropertySheet)
-CPPageFileInfoSheet::CPPageFileInfoSheet(const std::list<CString>& files, CMainFrame* pMainFrame, CWnd* pParentWnd, const bool bOnlyMI/* = false*/)
+CPPageFileInfoSheet::CPPageFileInfoSheet(const std::list<CStringW>& files, CMainFrame* pMainFrame, CWnd* pParentWnd, const bool bOnlyMI/* = false*/)
 	: CMPCPropertySheet(ResStr(IDS_PROPSHEET_PROPERTIES), pParentWnd, 0)
 	, m_clip(files.front(), pMainFrame->m_pGB)
 	, m_details(files.front(), pMainFrame->m_pGB, pMainFrame->m_pCAP, pMainFrame->m_pDVDI)
-	, m_res(files.front(), pMainFrame->m_pGB)
+	, m_res(files.front(), pMainFrame->m_pGB, (CDPI*)this)
 	, m_mi(files, (CDPI*)this)
 {
 	if (!bOnlyMI) {
 		AddPage(&m_details);
 		AddPage(&m_clip);
 
-		BeginEnumFilters(pMainFrame->m_pGB, pEF, pBF) {
-			if (CComQIPtr<IDSMResourceBag> pRB = pBF.p)
-				if (pRB && pRB->ResGetCount() > 0) {
-					AddPage(&m_res);
-					break;
-				}
+		if (m_res.GetResourceCount()) {
+			AddPage(&m_res);
 		}
-		EndEnumFilters;
 	}
 
 	if (!::PathIsURLW(files.front())) {
@@ -125,6 +125,16 @@ BOOL CPPageFileInfoSheet::OnInitDialog()
 
 	ModifyStyle(0, WS_MAXIMIZEBOX);
 
+	// Dark-theme the property-sheet frame + the two dynamically-created MediaInfo buttons, and attach
+	// the owner-drawn dark tab (the stock tab keeps a light body/frame; it falls back to native when
+	// the theme is off). Each page dark-themes itself in its own OnInitDialog.
+	if (DarkTheme::IsActive()) {
+		if (CTabCtrl* pTab = GetTabControl()) {
+			m_dark_tab.SubclassWindow(pTab->GetSafeHwnd());
+		}
+	}
+	DarkTheme::ThemeDialog(GetSafeHwnd());
+
 	for (int i = 0; i < GetPageCount(); i++) {
 		DWORD nID = GetResourceId(i);
 		if (nID == s.nLastFileInfoPage) {
@@ -138,7 +148,7 @@ BOOL CPPageFileInfoSheet::OnInitDialog()
 
 void CPPageFileInfoSheet::OnSaveAs()
 {
-	CString file = m_mi.MI_File;
+	CStringW file = m_mi.MI_File;
 	file.TrimRight('/');
 	int i = std::max(file.ReverseFind('\\'), file.ReverseFind('/'));
 

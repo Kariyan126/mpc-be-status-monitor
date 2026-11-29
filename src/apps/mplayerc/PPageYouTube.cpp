@@ -1,5 +1,5 @@
 /*
- * (C) 2012-2025 see Authors.txt
+ * (C) 2012-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -20,7 +20,7 @@
 
 #include "stdafx.h"
 #include "PPageYoutube.h"
-#include "PlayerYouTube.h"
+#include "PlayerYtDlp.h"
 #include "DSUtil/Filehandle.h"
 #include "DSUtil/HTTPAsync.h"
 
@@ -36,31 +36,47 @@ CPPageYoutube::~CPPageYoutube()
 {
 }
 
+CStringW CPPageYoutube::GetDefaultLanguageCode()
+{
+	auto defaultUIlcid = MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT);
+	for (auto code : m_langcodes) {
+		auto lcid = LocaleNameToLCID(code, 0);
+		if (lcid == defaultUIlcid) {
+			return code;
+		}
+	}
+
+	// default language
+	return L"en";
+}
+
 void CPPageYoutube::DoDataExchange(CDataExchange* pDX)
 {
 	__super::DoDataExchange(pDX);
 
-	DDX_Control(pDX, IDC_CHECK2, m_chkPageParser);
-	DDX_Control(pDX, IDC_COMBO1, m_cbVideoFormat);
-	DDX_Control(pDX, IDC_COMBO2, m_cbResolution);
-	DDX_Control(pDX, IDC_CHECK3, m_chk60fps);
-	DDX_Control(pDX, IDC_CHECK4, m_chkHdr);
-	DDX_Control(pDX, IDC_COMBO3, m_cbAudioFormat);
-	DDX_Control(pDX, IDC_COMBO4, m_cbAudioLang);
-	DDX_Control(pDX, IDC_CHECK1, m_chkLoadPlaylist);
-	DDX_Control(pDX, IDC_CHECK6, m_chkYDLEnable);
+	DDX_Control(pDX, IDC_CHECK1, m_chkYDLEnable);
 	DDX_Control(pDX, IDC_COMBO5, m_cbYDLExePath);
-	DDX_Control(pDX, IDC_COMBO6, m_cbYDLMaxHeight);
-	DDX_Control(pDX, IDC_CHECK5, m_chkYDLMaximumQuality);
+
+	DDX_Control(pDX, IDC_COMBO1, m_cbVideoCodec);
+	DDX_Control(pDX, IDC_COMBO2, m_cbMaxHeight);
+	DDX_Control(pDX, IDC_CHECK3, m_chkHighFps);
+	DDX_Control(pDX, IDC_CHECK4, m_chkHdr);
+	DDX_Control(pDX, IDC_COMBO3, m_cbAudioCodec);
+	DDX_Control(pDX, IDC_COMBO4, m_cbAudioLang);
+	DDX_Control(pDX, IDC_CHECK5, m_chkHighBitrate);
+	DDX_Control(pDX, IDC_CHECK6, m_chkLoadPlaylist);
+	DDX_Control(pDX, IDC_CHECK7, m_chkIntYtPlaylistParser);
+
 	DDX_Control(pDX, IDC_EDIT1,  m_edAceStreamAddress);
 	DDX_Control(pDX, IDC_EDIT2,  m_edTorrServerAddress);
 	DDX_Control(pDX, IDC_EDIT3,  m_edUserAgent);
 }
 
 BEGIN_MESSAGE_MAP(CPPageYoutube, CPPageBase)
-	ON_COMMAND(IDC_CHECK2, OnCheckPageParser)
 	ON_COMMAND(IDC_CHECK3, OnCheck60fps)
-	ON_COMMAND(IDC_CHECK6, OnCheckYDLEnable)
+	ON_COMMAND(IDC_CHECK6, OnCheckLoadPlaylist)
+	ON_COMMAND(IDC_CHECK1, OnCheckYDLEnable)
+	ON_BN_CLICKED(IDC_BUTTON3, OnBnClickedDefault)
 END_MESSAGE_MAP()
 
 // CPPageYoutube message handlers
@@ -74,39 +90,28 @@ BOOL CPPageYoutube::OnInitDialog()
 
 	const CAppSettings& s = AfxGetAppSettings();
 
-	m_chkPageParser.SetCheck(s.bYoutubePageParser);
+	m_cbVideoCodec.AddString(L"H.264");
+	m_cbVideoCodec.AddString(L"VP9");
+	m_cbVideoCodec.AddString(L"AV1");
+	m_cbVideoCodec.SetCurSel(s.iYdlVcodec);
 
-	m_cbVideoFormat.AddString(L"MP4-H.264");
-	m_cbVideoFormat.AddString(L"WebM-VP9");
-	m_cbVideoFormat.AddString(L"MP4-AV1");
-	m_cbVideoFormat.SetCurSel(s.YoutubeFormat.vfmt);
-
-	static std::vector<int> resolutions;
-	if (resolutions.empty()) {
-		resolutions.reserve(std::size(Youtube::YProfiles));
-		for (const auto& profile : Youtube::YProfiles) {
-			resolutions.emplace_back(profile.quality);
-		}
-		// sort
-		std::sort(resolutions.begin(), resolutions.end(), std::greater<int>());
-		// deduplicate
-		resolutions.erase(std::unique(resolutions.begin(), resolutions.end()), resolutions.end());
-	}
-	for (const auto& res : resolutions) {
+	for (const auto& h : g_CommonVideoHeights) {
 		CString str;
-		str.Format(L"%dp", res);
-		AddStringData(m_cbResolution, str, res);
+		if (h == 0) {
+			str = ResStr(IDS_AUDIO_ONLY);
+		} else {
+			str.Format(L"%d", h);
+		}
+		AddStringData(m_cbMaxHeight, str, h);
 	}
-	AddStringData(m_cbResolution, ResStr(IDS_AUDIO_ONLY), 0);
+	SelectByItemData(m_cbMaxHeight, s.iYdlMaxHeight);
 
-	SelectByItemData(m_cbResolution, s.YoutubeFormat.res);
+	m_chkHighFps.SetCheck(s.bYdlHighFps ? BST_CHECKED : BST_UNCHECKED);
+	m_chkHdr.SetCheck(s.bYdlHDR ? BST_CHECKED : BST_UNCHECKED);
 
-	m_chk60fps.SetCheck(s.YoutubeFormat.fps60 ? BST_CHECKED : BST_UNCHECKED);
-	m_chkHdr.SetCheck(s.YoutubeFormat.hdr ? BST_CHECKED : BST_UNCHECKED);
-
-	m_cbAudioFormat.AddString(L"AAC");
-	m_cbAudioFormat.AddString(L"Opus");
-	m_cbAudioFormat.SetCurSel(s.YoutubeFormat.afmt - Youtube::y_mp4_aac);
+	m_cbAudioCodec.AddString(L"AAC");
+	m_cbAudioCodec.AddString(L"Opus");
+	m_cbAudioCodec.SetCurSel(s.iYdlAcodec);
 
 	static std::vector<CStringW> langNames;
 	if (langNames.empty()) {
@@ -125,14 +130,14 @@ BOOL CPPageYoutube::OnInitDialog()
 
 	bool was_added = false;
 	m_cbAudioLang.AddString(ResStr(IDS_YOUTUBE_DEFAULT_AUDIO_LANG));
-	if (s.strYoutubeAudioLang.CompareNoCase(Youtube::kDefaultAudioLanguage) == 0) {
+	if (s.strYdlAudioLang.CompareNoCase(L"default") == 0) {
 		was_added = true;
 		m_cbAudioLang.SetCurSel(0);
 	}
 
 	for (size_t i = 0; i < std::size(m_langcodes); i++) {
 		m_cbAudioLang.AddString(langNames[i].GetString());
-		if (!was_added && s.strYoutubeAudioLang.CompareNoCase(m_langcodes[i]) == 0) {
+		if (!was_added && s.strYdlAudioLang.CompareNoCase(m_langcodes[i]) == 0) {
 			was_added = true;
 			m_cbAudioLang.SetCurSel(i + 1);
 		}
@@ -141,49 +146,42 @@ BOOL CPPageYoutube::OnInitDialog()
 		m_cbAudioLang.SetCurSel(0);
 	}
 
-	m_chkLoadPlaylist.SetCheck(s.bYoutubeLoadPlaylist);
+	m_chkLoadPlaylist.SetCheck(s.bYdlLoadPlaylist);
+	m_chkIntYtPlaylistParser.SetCheck(s.bYoutubePlaylistParser);
 
-	CorrectCWndWidth(GetDlgItem(IDC_CHECK2));
+	CorrectCWndWidth(GetDlgItem(IDC_CHECK1));
 
 	OnCheck60fps();
-	OnCheckPageParser();
 
-	m_chkYDLEnable.SetCheck(s.bYDLEnable ? BST_CHECKED : BST_UNCHECKED);
+	m_chkYDLEnable.SetCheck(s.bYdlEnable ? BST_CHECKED : BST_UNCHECKED);
 
 	was_added = false;
 	LPCWSTR ydl_filenames[] = {
-			L"yt-dlp.exe",
-			L"yt-dlp_min.exe",
-			L"youtube-dl.exe"
+		DEFAULT_YTDLP_EXE,
 	};
 	for (auto& ydl_filename : ydl_filenames) {
 		m_cbYDLExePath.AddString(ydl_filename);
-		if (s.strYDLExePath.CompareNoCase(ydl_filename) == 0) {
+		if (s.strYdlExePath.CompareNoCase(ydl_filename) == 0) {
 			was_added = true;
 		}
 	}
 	if (!was_added) {
-		m_cbYDLExePath.AddString(s.strYDLExePath);
+		m_cbYDLExePath.AddString(s.strYdlExePath);
 	}
-	m_cbYDLExePath.SelectString(0, s.strYDLExePath);
+	m_cbYDLExePath.SelectString(0, s.strYdlExePath);
 
-	for (const auto& h : s_CommonVideoHeights) {
-		if (h == 0) {
-			continue; // TODO
-		}
-		CString str;
-		str.Format(L"%d", h);
-		AddStringData(m_cbYDLMaxHeight, str, h);
-	}
-	SelectByItemData(m_cbYDLMaxHeight, s.iYDLMaxHeight);
-
-	m_chkYDLMaximumQuality.SetCheck(s.bYDLMaximumQuality ? BST_CHECKED : BST_UNCHECKED);
+	m_chkHighBitrate.SetCheck(s.bYdlHighBitrate ? BST_CHECKED : BST_UNCHECKED);
 
 	m_edAceStreamAddress.SetWindowTextW(s.strAceStreamAddress);
 	m_edTorrServerAddress.SetWindowTextW(s.strTorrServerAddress);
 	m_edUserAgent.SetWindowTextW(s.strUserAgent);
 
 	OnCheckYDLEnable();
+
+#if 0 // TODO yt-dlp
+	GetDlgItem(IDC_STATIC4)->ShowWindow(SW_HIDE);
+	m_cbAudioLang.ShowWindow(SW_HIDE);
+#endif
 
 	UpdateData(FALSE);
 
@@ -196,25 +194,24 @@ BOOL CPPageYoutube::OnApply()
 
 	CAppSettings& s = AfxGetAppSettings();
 
-	s.bYoutubePageParser	= !!m_chkPageParser.GetCheck();
-	s.YoutubeFormat.vfmt	= m_cbVideoFormat.GetCurSel();
-	s.YoutubeFormat.res		= GetCurItemData(m_cbResolution);
-	s.YoutubeFormat.fps60	= !!m_chk60fps.GetCheck();
-	s.YoutubeFormat.hdr		= !!m_chkHdr.GetCheck();
-	s.YoutubeFormat.afmt	= m_cbAudioFormat.GetCurSel() + Youtube::y_mp4_aac;
+	s.bYdlEnable = !!m_chkYDLEnable.GetCheck();
+	m_cbYDLExePath.GetWindowTextW(s.strYdlExePath);
+
+	s.iYdlVcodec            = m_cbVideoCodec.GetCurSel();
+	s.iYdlMaxHeight         = GetCurItemData(m_cbMaxHeight);
+	s.bYdlHighFps           = !!m_chkHighFps.GetCheck();
+	s.bYdlHDR               = !!m_chkHdr.GetCheck();
+	s.iYdlAcodec            = m_cbAudioCodec.GetCurSel();
 	if (m_cbAudioLang.GetCurSel() >= 0) {
-		s.strYoutubeAudioLang = m_cbAudioLang.GetCurSel() == 0 ? Youtube::kDefaultAudioLanguage : m_langcodes[m_cbAudioLang.GetCurSel() - 1];
+		s.strYdlAudioLang = m_cbAudioLang.GetCurSel() == 0 ? L"default" : m_langcodes[m_cbAudioLang.GetCurSel() - 1];
 	} else {
-		s.strYoutubeAudioLang.Empty();
+		s.strYdlAudioLang.Empty();
 	}
+	s.bYdlHighBitrate       = !!m_chkHighBitrate.GetCheck();
+	s.bYdlLoadPlaylist      = !!m_chkLoadPlaylist.GetCheck();
+	s.bYoutubePlaylistParser = !!m_chkIntYtPlaylistParser.GetCheck();
 
-	s.bYoutubeLoadPlaylist	= !!m_chkLoadPlaylist.GetCheck();
-
-	s.bYDLEnable = !!m_chkYDLEnable.GetCheck();
-	m_cbYDLExePath.GetWindowTextW(s.strYDLExePath);
-	CleanPath(s.strYDLExePath);
-	s.iYDLMaxHeight = GetCurItemData(m_cbYDLMaxHeight);
-	s.bYDLMaximumQuality = !!m_chkYDLMaximumQuality.GetCheck();
+	CleanPath(s.strYdlExePath);
 
 	CString str;
 	m_edAceStreamAddress.GetWindowTextW(str);
@@ -234,29 +231,9 @@ BOOL CPPageYoutube::OnApply()
 	return __super::OnApply();
 }
 
-void CPPageYoutube::OnCheckPageParser()
-{
-	const BOOL bEnable = m_chkPageParser.GetCheck();
-	GetDlgItem(IDC_STATIC2)->EnableWindow(bEnable);
-	m_cbVideoFormat.EnableWindow(bEnable);
-	m_cbResolution.EnableWindow(bEnable);
-	m_chk60fps.EnableWindow(bEnable);
-	m_chkHdr.EnableWindow(bEnable);
-
-	if (bEnable) {
-		OnCheck60fps();
-	}
-	GetDlgItem(IDC_STATIC3)->EnableWindow(bEnable);
-	m_cbAudioFormat.EnableWindow(bEnable);
-	GetDlgItem(IDC_STATIC4)->EnableWindow(bEnable);
-	m_cbAudioLang.EnableWindow(bEnable);
-
-	SetModified();
-}
-
 void CPPageYoutube::OnCheck60fps()
 {
-	if (m_chk60fps.GetCheck()) {
+	if (m_chkHighFps.GetCheck()) {
 		m_chkHdr.EnableWindow(TRUE);
 	} else {
 		m_chkHdr.SetCheck(BST_UNCHECKED);
@@ -266,29 +243,72 @@ void CPPageYoutube::OnCheck60fps()
 	SetModified();
 }
 
-void CPPageYoutube::OnCheckYDLEnable()
+void CPPageYoutube::OnCheckLoadPlaylist()
 {
-	if (m_chkYDLEnable.GetCheck()) {
-		m_cbYDLMaxHeight.EnableWindow(TRUE);
-		m_chkYDLMaximumQuality.EnableWindow(TRUE);
-	} else {
-		m_cbYDLMaxHeight.EnableWindow(FALSE);
-		m_chkYDLMaximumQuality.EnableWindow(FALSE);
+	if (m_chkLoadPlaylist.GetCheck()) {
+		m_chkIntYtPlaylistParser.EnableWindow(TRUE);
+	}  else {
+		m_chkIntYtPlaylistParser.EnableWindow(FALSE);
 	}
 
 	SetModified();
 }
 
-CStringW CPPageYoutube::GetDefaultLanguageCode()
+void CPPageYoutube::OnCheckYDLEnable()
 {
-	auto defaultUIlcid = MAKELCID(GetUserDefaultUILanguage(), SORT_DEFAULT);
-	for (auto code : m_langcodes) {
-		auto lcid = LocaleNameToLCID(code, 0);
-		if (lcid == defaultUIlcid) {
-			return code;
+	const BOOL bEnable = m_chkYDLEnable.GetCheck();
+
+	GetDlgItem(IDC_STATIC2)->EnableWindow(bEnable);
+	m_cbVideoCodec.EnableWindow(bEnable);
+	m_cbMaxHeight.EnableWindow(bEnable);
+	m_chkHighFps.EnableWindow(bEnable);
+	m_chkHdr.EnableWindow(bEnable);
+	GetDlgItem(IDC_STATIC3)->EnableWindow(bEnable);
+	m_cbAudioCodec.EnableWindow(bEnable);
+	GetDlgItem(IDC_STATIC4)->EnableWindow(bEnable);
+	m_cbAudioLang.EnableWindow(bEnable);
+	m_chkHighBitrate.EnableWindow(bEnable);
+	m_chkLoadPlaylist.EnableWindow(bEnable);
+	m_chkIntYtPlaylistParser.EnableWindow(bEnable);
+
+	if (bEnable) {
+		OnCheck60fps();
+		OnCheckLoadPlaylist();
+	}
+
+	SetModified();
+}
+
+void CPPageYoutube::OnBnClickedDefault()
+{
+	m_chkYDLEnable.SetCheck(BST_UNCHECKED);
+
+	m_cbVideoCodec.SetCurSel(YT_DLP::vcodec_vp9);
+	SelectByItemData(m_cbMaxHeight, 720);
+	m_chkHighFps.SetCheck(BST_UNCHECKED);
+	m_chkHdr.SetCheck(BST_UNCHECKED);;
+	m_cbAudioCodec.SetCurSel(YT_DLP::acodec_opus);
+	m_cbAudioLang.SetCurSel(0);
+	m_chkHighBitrate.SetCheck(BST_UNCHECKED);
+	m_chkLoadPlaylist.SetCheck(BST_UNCHECKED);
+	m_chkIntYtPlaylistParser.SetCheck(BST_UNCHECKED);
+
+	m_edAceStreamAddress.SetWindowTextW(L"http://127.0.0.1:6878/ace/getstream?id=%s");
+	m_edTorrServerAddress.SetWindowTextW(L"http://127.0.0.1:8090/stream/fname?link=%s&index=1&m3u");
+	m_edUserAgent.SetWindowTextW(L"Mozilla/5.0");
+
+	CStringW ydl_path;
+	m_cbYDLExePath.GetWindowTextW(ydl_path);
+	if (ydl_path != DEFAULT_YTDLP_EXE) {
+		// reset m_cbYDLExePath only if the path is not found
+		ydl_path = GetFullExePath(ydl_path, true);
+		if (ydl_path.IsEmpty()) {
+			m_cbYDLExePath.SelectString(0, DEFAULT_YTDLP_EXE);
 		}
 	}
 
-	// default language
-	return L"en";
+	OnCheckYDLEnable();
+
+	Invalidate();
+	SetModified();
 }

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,8 +21,6 @@
 
 #include "stdafx.h"
 #include <Vfw.h>
-#include <winddk/devioctl.h>
-#include <winddk/ntddcdrm.h>
 #include "DSUtil.h"
 #include "Mpeg2Def.h"
 #include "AudioParser.h"
@@ -32,11 +30,9 @@
 #include <clsids.h>
 #include <wmcodecdsp.h>
 #include <moreuuids.h>
-#include <dxva2_guids.h>
 #include <basestruct.h>
 #include <emmintrin.h>
 #include <d3d9.h>
-#include <dxva2api.h>
 #include <mvrInterfaces.h>
 
 int CountPins(IBaseFilter* pBF, int& nIn, int& nOut, int& nInC, int& nOutC)
@@ -111,7 +107,7 @@ bool IsVideoDecoder(IBaseFilter* pBF, bool fCountConnectedOnly)
 		return false;
 	}
 
-	const CString filterName = GetFilterName(pBF).MakeLower();
+	const CStringW filterName = GetFilterName(pBF).MakeLower();
 
 	if (StartsWith(filterName, L"directvobsub")) {
 		return true;
@@ -203,6 +199,8 @@ bool IsVideoRenderer(const CLSID clsid)
 		|| clsid == CLSID_madVRAllocatorPresenter // AP for madVR
 		|| clsid == CLSID_MPCVR                   // MPC VR
 		|| clsid == CLSID_MPCVRAllocatorPresenter // AP for MPC VR
+		|| clsid == CLSID_FrankyRenderer
+		|| clsid == CLSID_FrankyAllocatorPresenter
 		|| clsid == CLSID_OverlayMixer) {
 		return true;
 	}
@@ -408,9 +406,9 @@ IPin* FindPin(IBaseFilter* pBF, PIN_DIRECTION direction, const GUID majortype)
 	return nullptr;
 }
 
-CString GetFilterName(IBaseFilter* pBF)
+CStringW GetFilterName(IBaseFilter* pBF)
 {
-	CString name;
+	CStringW name;
 
 	if (pBF) {
 		CFilterInfo fi;
@@ -422,9 +420,9 @@ CString GetFilterName(IBaseFilter* pBF)
 	return name;
 }
 
-CString GetPinName(IPin* pPin)
+CStringW GetPinName(IPin* pPin)
 {
-	CString name;
+	CStringW name;
 	CPinInfo pi;
 	if (pPin && SUCCEEDED(pPin->QueryPinInfo(&pi))) {
 		name = pi.achName;
@@ -455,7 +453,7 @@ IBaseFilter* GetFilterFromPin(IPin* pPin)
 	return nullptr;
 }
 
-IPin* AppendFilter(IPin* pPin, CString DisplayName, IGraphBuilder* pGB)
+IPin* AppendFilter(IPin* pPin, CStringW DisplayName, IGraphBuilder* pGB)
 {
 	IPin* pRet = pPin;
 
@@ -541,7 +539,7 @@ IPin* AppendFilter(IPin* pPin, CString DisplayName, IGraphBuilder* pGB)
 	return pRet;
 }
 
-IPin* InsertFilter(IPin* pPin, CString DisplayName, IGraphBuilder* pGB)
+IPin* InsertFilter(IPin* pPin, CStringW DisplayName, IGraphBuilder* pGB)
 {
 	do {
 		if (!pPin || DisplayName.IsEmpty() || !pGB) {
@@ -697,83 +695,6 @@ void ExtractMediaTypes(IPin* pPin, std::list<CMediaType>& mts)
 	EndEnumMediaTypes(pmt)
 }
 
-int Eval_Exception(int n_except)
-{
-	if (n_except == STATUS_ACCESS_VIOLATION) {
-		AfxMessageBox(L"The property page of this filter has just caused a\nmemory access violation. The application will gently die now :)");
-	}
-
-	return EXCEPTION_CONTINUE_SEARCH;
-}
-
-void MyOleCreatePropertyFrame(HWND hwndOwner, UINT x, UINT y, LPCOLESTR lpszCaption, ULONG cObjects, LPUNKNOWN FAR* lplpUnk, ULONG cPages, LPCLSID lpPageClsID, LCID lcid, DWORD dwReserved, LPVOID lpvReserved)
-{
-	__try {
-		OleCreatePropertyFrame(hwndOwner, x, y, lpszCaption, cObjects, lplpUnk, cPages, lpPageClsID, lcid, dwReserved, lpvReserved);
-	}
-	__except (Eval_Exception(GetExceptionCode())) {
-		// No code; this block never executed.
-	}
-}
-
-void ShowPPage(CString DisplayName, HWND hParentWnd)
-{
-	CComPtr<IBindCtx> pBindCtx;
-	CreateBindCtx(0, &pBindCtx);
-
-	CComPtr<IMoniker> pMoniker;
-	ULONG chEaten;
-	if (S_OK != MkParseDisplayName(pBindCtx, CStringW(DisplayName), &chEaten, &pMoniker)) {
-		return;
-	}
-
-	CComPtr<IBaseFilter> pBF;
-	if (FAILED(pMoniker->BindToObject(pBindCtx, 0, IID_IBaseFilter, (void**)&pBF)) || !pBF) {
-		return;
-	}
-
-	ShowPPage(pBF, hParentWnd);
-}
-
-void ShowPPage(IUnknown* pUnk, HWND hParentWnd)
-{
-	CComQIPtr<ISpecifyPropertyPages> pSPP = pUnk;
-	if (!pSPP) {
-		return;
-	}
-
-	CStringW str;
-
-	CComQIPtr<IBaseFilter> pBF(pSPP);
-	CFilterInfo fi;
-	if (pBF && SUCCEEDED(pBF->QueryFilterInfo(&fi))) {
-		str = fi.achName;
-	} else {
-		CComQIPtr<IPin> pPin(pSPP);
-		CPinInfo pi;
-		if (pPin && SUCCEEDED(pPin->QueryPinInfo(&pi))) {
-			str = pi.achName;
-		}
-	}
-
-	CAUUID caGUID;
-	caGUID.pElems = nullptr;
-	if (SUCCEEDED(pSPP->GetPages(&caGUID))) {
-		IUnknown* lpUnk = nullptr;
-		pSPP.QueryInterface(&lpUnk);
-		MyOleCreatePropertyFrame(
-			hParentWnd, 0, 0, str,
-			1, (IUnknown**)&lpUnk,
-			caGUID.cElems, caGUID.pElems,
-			0, 0, nullptr);
-		lpUnk->Release();
-
-		if (caGUID.pElems) {
-			CoTaskMemFree(caGUID.pElems);
-		}
-	}
-}
-
 CLSID GetCLSID(IBaseFilter* pBF)
 {
 	CLSID clsid = GUID_NULL;
@@ -790,8 +711,8 @@ CLSID GetCLSID(IPin* pPin)
 
 bool IsCLSIDRegistered(LPCWSTR clsid)
 {
-	CString rootkey1(L"CLSID\\");
-	CString rootkey2(L"CLSID\\{083863F1-70DE-11d0-BD40-00A0C911CE86}\\Instance\\");
+	CStringW rootkey1(L"CLSID\\");
+	CStringW rootkey2(L"CLSID\\{083863F1-70DE-11d0-BD40-00A0C911CE86}\\Instance\\");
 
 	return ERROR_SUCCESS == CRegKey().Open(HKEY_CLASSES_ROOT, rootkey1 + clsid, KEY_READ)
 		   || ERROR_SUCCESS == CRegKey().Open(HKEY_CLASSES_ROOT, rootkey2 + clsid, KEY_READ);
@@ -803,7 +724,7 @@ bool IsCLSIDRegistered(const CLSID& clsid)
 
 	LPOLESTR pStr = nullptr;
 	if (S_OK == StringFromCLSID(clsid, &pStr) && pStr) {
-		fRet = IsCLSIDRegistered(CString(pStr));
+		fRet = IsCLSIDRegistered(CStringW(pStr));
 		CoTaskMemFree(pStr);
 	}
 
@@ -814,7 +735,7 @@ HRESULT CheckFilterCLSID(const CLSID& clsid)
 {
 	LPOLESTR pStr = nullptr;
 	if (S_OK == StringFromCLSID(clsid, &pStr) && pStr) {
-		CString str_clsid(pStr);
+		CStringW str_clsid(pStr);
 		CoTaskMemFree(pStr);
 
 		CRegKey key;
@@ -835,7 +756,7 @@ HRESULT CheckFilterCLSID(const CLSID& clsid)
 	return E_FAIL; // not installed
 }
 
-void CStringToBin(CString str, std::vector<BYTE>& data)
+void CStringToBin(CStringW str, std::vector<BYTE>& data)
 {
 	str.Trim();
 	ASSERT((str.GetLength()&1) == 0);
@@ -866,9 +787,9 @@ void CStringToBin(CString str, std::vector<BYTE>& data)
 	}
 }
 
-CString BinToCString(const BYTE* ptr, size_t len)
+CStringW BinToCString(const BYTE* ptr, size_t len)
 {
-	CString ret;
+	CStringW ret;
 	WCHAR high, low;
 
 	while (len-- > 0) {
@@ -884,124 +805,6 @@ CString BinToCString(const BYTE* ptr, size_t len)
 	}
 
 	return ret;
-}
-
-static void FindFiles(CString fn, std::list<CString>& files)
-{
-	CString path = fn;
-	path.Replace('/', '\\');
-	path.Truncate(path.ReverseFind('\\')+1);
-
-	WIN32_FIND_DATA findData;
-	HANDLE h = FindFirstFileW(fn, &findData);
-	if (h != INVALID_HANDLE_VALUE) {
-		do {
-			files.push_back(path + findData.cFileName);
-		} while (FindNextFileW(h, &findData));
-
-		FindClose(h);
-	}
-}
-
-cdrom_t GetCDROMType(WCHAR drive, std::list<CString>& files)
-{
-	files.clear();
-
-	CString path;
-	path.Format(L"%c:", drive);
-
-	if (GetDriveTypeW(path + L"\\") == DRIVE_CDROM) {
-		// Check if it contains a disc
-		HANDLE hDevice = CreateFileW(LR"(\\.\)" + path, FILE_READ_ATTRIBUTES,
-									 FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
-		if (hDevice == INVALID_HANDLE_VALUE) {
-			return CDROM_Unknown;
-		}
-		DWORD cbBytesReturned = {};
-		BOOL bSuccess = DeviceIoControl(hDevice, IOCTL_STORAGE_CHECK_VERIFY2,
-										nullptr, 0, nullptr, 0, &cbBytesReturned, nullptr);
-		CloseHandle(hDevice);
-		if (!bSuccess) {
-			return CDROM_Unknown;
-		}
-
-		// CDROM_DVDVideo
-		FindFiles(path + L"\\VIDEO_TS\\VIDEO_TS.IFO", files);
-		if (files.size() > 0) {
-			return CDROM_DVDVideo;
-		}
-
-		// CDROM_DVDAudio
-		FindFiles(path + L"\\AUDIO_TS\\ATS_0?_0.IFO", files);
-		if (files.size() > 0) {
-			return CDROM_DVDAudio;
-		}
-
-		// CDROM_BD
-		FindFiles(path + L"\\BDMV\\index.bdmv", files);
-		if (!files.empty()) {
-			return CDROM_BDVideo;
-		}
-
-		// CDROM_VideoCD
-		FindFiles(path + L"\\mpegav\\avseq??.dat", files);
-		FindFiles(path + L"\\mpegav\\avseq??.mpg", files);
-		FindFiles(path + L"\\mpegav\\music??.dat", files);
-		FindFiles(path + L"\\mpegav\\music??.mpg", files);
-		FindFiles(path + L"\\mpeg2\\avseq??.dat",  files);
-		FindFiles(path + L"\\mpeg2\\avseq??.mpg",  files);
-		FindFiles(path + L"\\mpeg2\\music??.dat",  files);
-		FindFiles(path + L"\\mpeg2\\music??.mpg",  files);
-		if (files.size() > 0) {
-			return CDROM_VideoCD;
-		}
-
-		// CDROM_Audio
-		HANDLE hDrive = CreateFileW(CString(L"\\\\.\\") + path, GENERIC_READ, FILE_SHARE_READ, nullptr,
-								   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, (HANDLE)nullptr);
-		if (hDrive != INVALID_HANDLE_VALUE) {
-			DWORD BytesReturned;
-			CDROM_TOC TOC;
-			if (DeviceIoControl(hDrive, IOCTL_CDROM_READ_TOC, nullptr, 0, &TOC, sizeof(TOC), &BytesReturned, 0)) {
-				for (int i = TOC.FirstTrack; i <= TOC.LastTrack; i++) {
-					// MMC-3 Draft Revision 10g: Table 222 - Q Sub-channel control field
-					TOC.TrackData[i-1].Control &= 5;
-					if (TOC.TrackData[i-1].Control == 0 || TOC.TrackData[i-1].Control == 1) {
-						CString fn;
-						fn.Format(L"%s\\track%02d.cda", path, i);
-						files.push_back(fn);
-					}
-				}
-			}
-
-			CloseHandle(hDrive);
-		}
-		if (files.size() > 0) {
-			return CDROM_Audio;
-		}
-
-		// it is a cdrom but nothing special
-		return CDROM_Unknown;
-	}
-
-	return CDROM_NotFound;
-}
-
-CString GetDriveLabel(WCHAR drive)
-{
-	CString label;
-
-	CString path;
-	path.Format(L"%c:\\", drive);
-	WCHAR VolumeNameBuffer[MAX_PATH], FileSystemNameBuffer[MAX_PATH];
-	DWORD VolumeSerialNumber, MaximumComponentLength, FileSystemFlags;
-	if (GetVolumeInformationW(path,
-							 VolumeNameBuffer, MAX_PATH, &VolumeSerialNumber, &MaximumComponentLength,
-							 &FileSystemFlags, FileSystemNameBuffer, MAX_PATH)) {
-		label = VolumeNameBuffer;
-	}
-
-	return label;
 }
 
 TimeCode_t ReftimeToTimecode(REFERENCE_TIME rt)
@@ -1115,32 +918,44 @@ REFERENCE_TIME HMSF2RT(DVD_HMSF_TIMECODE hmsf, double fps)
 	return (REFERENCE_TIME)((((REFERENCE_TIME)hmsf.bHours*60+hmsf.bMinutes)*60+hmsf.bSeconds)*1000+1.0*hmsf.bFrames*1000/fps)*10000;
 }
 
+const BITMAPINFOHEADER* GetBitmapInfoHeader(const AM_MEDIA_TYPE* pmt)
+{
+	if (pmt && pmt->pbFormat) {
+		if (pmt->formattype == FORMAT_VideoInfo2 || pmt->formattype == FORMAT_MPEG2_VIDEO || pmt->formattype == FORMAT_DiracVideoInfo) {
+			VIDEOINFOHEADER2* vih2 = (VIDEOINFOHEADER2*)pmt->pbFormat;
+			return &vih2->bmiHeader;
+		}
+		else if (pmt->formattype == FORMAT_VideoInfo || pmt->formattype == FORMAT_MPEGVideo) {
+			VIDEOINFOHEADER* vih = (VIDEOINFOHEADER*)pmt->pbFormat;
+			return &vih->bmiHeader;
+		}
+	}
+
+	return nullptr;
+}
+
 bool ExtractBIH(const AM_MEDIA_TYPE* pmt, BITMAPINFOHEADER* bih)
 {
 	if (pmt && bih) {
-		memset(bih, 0, sizeof(*bih));
-
-		if (pmt->formattype == FORMAT_VideoInfo2) {
-			VIDEOINFOHEADER2* vih2 = (VIDEOINFOHEADER2*)pmt->pbFormat;
-			memcpy(bih, &vih2->bmiHeader, sizeof(BITMAPINFOHEADER));
+		if (auto pBIH = GetBitmapInfoHeader(pmt)) {
+			memcpy(bih, pBIH, sizeof(BITMAPINFOHEADER));
 			return true;
-		} else if (pmt->formattype == FORMAT_VideoInfo) {
-			VIDEOINFOHEADER* vih = (VIDEOINFOHEADER*)pmt->pbFormat;
-			memcpy(bih, &vih->bmiHeader, sizeof(BITMAPINFOHEADER));
-			return true;
-		} else if (pmt->formattype == FORMAT_MPEGVideo) {
-			VIDEOINFOHEADER* vih = &((MPEG1VIDEOINFO*)pmt->pbFormat)->hdr;
-			memcpy(bih, &vih->bmiHeader, sizeof(BITMAPINFOHEADER));
-			return true;
-		} else if (pmt->formattype == FORMAT_MPEG2_VIDEO) {
-			VIDEOINFOHEADER2* vih2 = &((MPEG2VIDEOINFO*)pmt->pbFormat)->hdr;
-			memcpy(bih, &vih2->bmiHeader, sizeof(BITMAPINFOHEADER));
-			return true;
-		} else if (pmt->formattype == FORMAT_DiracVideoInfo) {
-			VIDEOINFOHEADER2* vih2 = &((DIRACINFOHEADER*)pmt->pbFormat)->hdr;
-			memcpy(bih, &vih2->bmiHeader, sizeof(BITMAPINFOHEADER));
-			return true;
+		} else {
+			memset(bih, 0, sizeof(*bih));
 		}
+	}
+
+	return false;
+}
+
+bool ExtractBIH(IMediaSample* pMS, BITMAPINFOHEADER* bih)
+{
+	AM_MEDIA_TYPE* pmt = nullptr;
+	pMS->GetMediaType(&pmt);
+	if (pmt) {
+		bool fRet = ExtractBIH(pmt, bih);
+		DeleteMediaType(pmt);
+		return fRet;
 	}
 
 	return false;
@@ -1165,19 +980,6 @@ bool ExtractAvgTimePerFrame(const AM_MEDIA_TYPE* pmt, REFERENCE_TIME& rtAvgTimeP
 	}
 
 	return true;
-}
-
-bool ExtractBIH(IMediaSample* pMS, BITMAPINFOHEADER* bih)
-{
-	AM_MEDIA_TYPE* pmt = nullptr;
-	pMS->GetMediaType(&pmt);
-	if (pmt) {
-		bool fRet = ExtractBIH(pmt, bih);
-		DeleteMediaType(pmt);
-		return fRet;
-	}
-
-	return false;
 }
 
 bool ExtractDim(const AM_MEDIA_TYPE* pmt, int& w, int& h, int& arx, int& ary)
@@ -1245,6 +1047,23 @@ bool ExtractDim(const AM_MEDIA_TYPE* pmt, int& w, int& h, int& arx, int& ary)
 	ReduceDim(arx, ary);
 
 	return true;
+}
+
+UINT GetExColorInfo(const AM_MEDIA_TYPE* pmt)
+{
+	if (pmt) {
+		VIDEOINFOHEADER2* pVIH2 = nullptr;
+
+		if (pmt->formattype == FORMAT_VideoInfo2 || pmt->formattype == FORMAT_MPEG2_VIDEO || pmt->formattype == FORMAT_DiracVideoInfo) {
+			pVIH2 = (VIDEOINFOHEADER2*)pmt->pbFormat;
+
+			if (pVIH2 && (pVIH2->dwControlFlags & (AMCONTROL_USED | AMCONTROL_COLORINFO_PRESENT))) {
+				return pVIH2->dwControlFlags;
+			}
+		}
+	}
+
+	return 0;
 }
 
 bool MakeMPEG2MediaType(CMediaType& mt, BYTE* seqhdr, DWORD len, int w, int h)
@@ -1321,7 +1140,7 @@ bool MakeMPEG2MediaType(CMediaType& mt, BYTE* seqhdr, DWORD len, int w, int h)
 	return true;
 }
 
-bool CreateFilter(CString DisplayName, IBaseFilter** ppBF, CString& FriendlyName)
+bool CreateFilter(CStringW DisplayName, IBaseFilter** ppBF, CStringW& FriendlyName)
 {
 	if (!ppBF) {
 		return false;
@@ -1439,9 +1258,9 @@ IBaseFilter* AppendFilter(IPin* pPin, IMoniker* pMoniker, IGraphBuilder* pGB)
 	return nullptr;
 }
 
-CString GetFriendlyName(CString DisplayName)
+CStringW GetFriendlyName(CStringW DisplayName)
 {
-	CString FriendlyName;
+	CStringW FriendlyName;
 
 	CComPtr<IBindCtx> pBindCtx;
 	CreateBindCtx(0, &pBindCtx);
@@ -1463,7 +1282,7 @@ CString GetFriendlyName(CString DisplayName)
 }
 
 struct ExternalObject {
-	CString path;
+	CStringW path;
 	HINSTANCE hInst;
 	CLSID clsid;
 };
@@ -1474,7 +1293,7 @@ HRESULT LoadExternalObject(LPCWSTR path, REFCLSID clsid, REFIID iid, void** ppv)
 {
 	CheckPointer(ppv, E_POINTER);
 
-	CString fullpath = MakeFullPath(path);
+	CStringW fullpath = MakeFullPath(path);
 
 	HINSTANCE hInst = nullptr;
 	bool fFound = false;
@@ -1596,7 +1415,7 @@ bool IsLikelyFilePath(const CStringW& str) // simple file system path detector
 
 //
 
-GUID GUIDFromCString(CString str)
+GUID GUIDFromCString(CStringW str)
 {
 	GUID guid = GUID_NULL;
 	HRESULT hr = CLSIDFromString(CComBSTR(str), &guid);
@@ -1605,7 +1424,7 @@ GUID GUIDFromCString(CString str)
 	return guid;
 }
 
-HRESULT GUIDFromCString(CString str, GUID& guid)
+HRESULT GUIDFromCString(CStringW str, GUID& guid)
 {
 	guid = GUID_NULL;
 	return CLSIDFromString(CComBSTR(str), &guid);
@@ -1621,6 +1440,21 @@ CStringW CStringFromGUID(const GUID& guid)
 		str.Empty();
 	}
 	return str;
+}
+
+GUID GetMediaSubtypeGUID(const DWORD fourcc)
+{
+	GUID mediasubtype = { fourcc, 0x0000, 0x0010, 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 };
+	return mediasubtype;
+}
+
+bool GetMediaSubtypeFourcc(const GUID& subtype, DWORD& fourcc)
+{
+	if (memcmp(&subtype.Data2, &MEDIASUBTYPE_YUY2.Data2, sizeof(GUID) - sizeof(GUID::Data1)) == 0) {
+		fourcc = subtype.Data1;
+		return true;
+	}
+	return false;
 }
 
 int MakeAACInitData(BYTE* pData, int profile, int freq, int channels)
@@ -1722,9 +1556,9 @@ bool SetRegKeyValue(LPCWSTR pszKey, LPCWSTR pszSubkey, LPCWSTR pszValueName, LPC
 {
 	bool bOK = false;
 
-	CString szKey(pszKey);
+	CStringW szKey(pszKey);
 	if (pszSubkey != 0) {
-		szKey += CString(L"\\") + pszSubkey;
+		szKey += CStringW(L"\\") + pszSubkey;
 	}
 
 	HKEY hKey;
@@ -1751,9 +1585,9 @@ bool SetRegKeyValue(LPCWSTR pszKey, LPCWSTR pszSubkey, LPCWSTR pszValue)
 
 void RegisterSourceFilter(const CLSID& clsid, const GUID& subtype2, LPCWSTR chkbytes, LPCWSTR ext, ...)
 {
-	CString null = CStringFromGUID(GUID_NULL);
-	CString majortype = CStringFromGUID(MEDIATYPE_Stream);
-	CString subtype = CStringFromGUID(subtype2);
+	CStringW null = CStringFromGUID(GUID_NULL);
+	CStringW majortype = CStringFromGUID(MEDIATYPE_Stream);
+	CStringW subtype = CStringFromGUID(subtype2);
 
 	SetRegKeyValue(L"Media Type\\" + majortype, subtype, L"0", chkbytes);
 	SetRegKeyValue(L"Media Type\\" + majortype, subtype, L"Source Filter", CStringFromGUID(clsid));
@@ -1768,17 +1602,16 @@ void RegisterSourceFilter(const CLSID& clsid, const GUID& subtype2, LPCWSTR chkb
 	va_end(marker);
 }
 
-void RegisterSourceFilter(const CLSID& clsid, const GUID& subtype2, const std::list<CString>& chkbytes, LPCWSTR ext, ...)
+void RegisterSourceFilter(const CLSID& clsid, const GUID& subtype2, const std::vector<LPCWSTR>& chkbytes, LPCWSTR ext, ...)
 {
-	CString null = CStringFromGUID(GUID_NULL);
-	CString majortype = CStringFromGUID(MEDIATYPE_Stream);
-	CString subtype = CStringFromGUID(subtype2);
+	CStringW null = CStringFromGUID(GUID_NULL);
+	CStringW majortype = CStringFromGUID(MEDIATYPE_Stream);
+	CStringW subtype = CStringFromGUID(subtype2);
 
-	auto it = chkbytes.begin();
-	for (int i = 0; it != chkbytes.end(); i++) {
-		CString idx;
-		idx.Format(L"%d", i);
-		SetRegKeyValue(L"Media Type\\" + majortype, subtype, idx, *it++);
+	for (unsigned i = 0; i < chkbytes.size(); i++) {
+		CStringW idx;
+		idx.Format(L"%u", i);
+		SetRegKeyValue(L"Media Type\\" + majortype, subtype, idx, chkbytes[i]);
 	}
 
 	SetRegKeyValue(L"Media Type\\" + majortype, subtype, L"Source Filter", CStringFromGUID(clsid));
@@ -1797,97 +1630,6 @@ void RegisterSourceFilter(const CLSID& clsid, const GUID& subtype2, const std::l
 void UnRegisterSourceFilter(const GUID& subtype)
 {
 	DeleteRegKey(L"Media Type\\" + CStringFromGUID(MEDIATYPE_Stream), CStringFromGUID(subtype));
-}
-
-static const struct {
-	const GUID*  Guid;
-	const WCHAR* Description;
-} s_dxva2_vld_decoders[] = {
-	// MPEG1
-	{&DXVA2_ModeMPEG1_VLD,							L"MPEG-1"},
-	// MPEG2
-	{&DXVA2_ModeMPEG2_VLD,							L"MPEG-2"},
-	{&DXVA2_ModeMPEG2and1_VLD,						L"MPEG-2/MPEG-1"},
-	// MPEG4
-	{&DXVA2_ModeMPEG4pt2_VLD_Simple,				L"MPEG-4 SP"},
-	{&DXVA2_ModeMPEG4pt2_VLD_AdvSimple_NoGMC,		L"MPEG-4 ASP, no GMC"},
-	{&DXVA2_ModeMPEG4pt2_VLD_AdvSimple_GMC,			L"MPEG-4 ASP, GMC"},
-	{&DXVA2_MPEG4pt2_VLD_AdvSimple_Nvidia,			L"MPEG-4 ASP (Nvidia)"},
-	// VC-1
-	{&DXVA2_ModeVC1_D,/*DXVA2_ModeVC1_VLD*/			L"VC-1"},
-	{&DXVA2_ModeVC1_D2010,							L"VC-1 (2010)"},
-	{&DXVA2_VC1_VLD_Intel,							L"VC-1 (Intel)"},
-	{&DXVA2_VC1_VLD_2_Intel,						L"VC-1 (Intel, 2)"},
-	// H.264
-	{&DXVA2_ModeH264_E,/*DXVA2_ModeH264_VLD_NoFGT*/	L"H.264, no FGT"},
-	{&DXVA2_ModeH264_F,/*DXVA2_ModeH264_VLD_FGT*/	L"H.264, FGT"},
-	{&DXVA2_ModeH264_VLD_WithFMOASO_NoFGT,			L"H.264, no FGT, with FMOASO"},
-	{&DXVA2_H264_VLD_Intel,							L"H.264 (Intel)"},
-	{&DXVA2_H264_VLD_NoFGT_AMD,						L"H.264 (AMD)"},
-	// H.264 stereo
-	{&DXVA2_ModeH264_VLD_Stereo_Progressive_NoFGT,	L"H.264 stereo progressive, no FGT"},
-	{&DXVA2_ModeH264_VLD_Stereo_NoFGT,				L"H.264 stereo, no FGT"},
-	{&DXVA2_ModeH264_VLD_Multiview_NoFGT,			L"H.264 multiview, no FGT"},
-	// HEVC
-	{&DXVA2_ModeHEVC_VLD_Main,						L"HEVC"},
-	{&DXVA2_ModeHEVC_VLD_Main10,					L"HEVC 10-bit"},
-
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN12,		L"HEVC 12-bit"},
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10_422,	L"HEVC 422 10-bit"},
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN12_422,	L"HEVC 422 12-bit"},
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN_444,		L"HEVC 444 8-bit"},
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10_444,	L"HEVC 444 10-bit"},
-	{&D3D11_DECODER_PROFILE_HEVC_VLD_MAIN12_444,	L"HEVC 444 12-bit"},
-	// VP8
-	{&DXVA2_ModeVP8_VLD,							L"VP8"},
-	// VP9
-	{&DXVA2_ModeVP9_VLD_Profile0,					L"VP9"},
-	{&DXVA2_ModeVP9_VLD_10bit_Profile2,				L"VP9 10-bit"},
-	{&DXVA2_VP9_VLD_Intel,							L"VP9 Intel"},
-	// AV1
-	{&DXVA2_ModeAV1_VLD_Profile0,					L"AV1 profile 0"},
-	// HEVC Intel
-	{&DXVA2_HEVC_VLD_Main12_Intel,					L"HEVC 12-bit Intel"},
-	{&DXVA2_HEVC_VLD_Main422_10_Intel,				L"HEVC 422 10-bit Intel"},
-	{&DXVA2_HEVC_VLD_Main422_12_Intel,				L"HEVC 422 12-bit Intel"},
-	{&DXVA2_HEVC_VLD_Main444_Intel,					L"HEVC 444 8-bit Intel"},
-	{&DXVA2_HEVC_VLD_Main444_10_Intel,				L"HEVC 444 10-bit Intel"},
-	{&DXVA2_HEVC_VLD_Main444_12_Intel,				L"HEVC 444 12-bit Intel"},
-};
-
-CStringW GetDXVAModeString(const GUID& guidDecoder)
-{
-	if (guidDecoder == GUID_NULL) {
-		return L"Not using DXVA";
-	}
-
-	for (const auto& decoder : s_dxva2_vld_decoders) {
-		if (guidDecoder == *decoder.Guid) {
-			return decoder.Description;
-		}
-	}
-
-	return CStringFromGUID(guidDecoder);
-}
-
-CStringW GetDXVAModeStringAndName(const GUID& guidDecoder)
-{
-	CStringW str = CStringFromGUID(guidDecoder) + L" ";
-
-	if (guidDecoder == GUID_NULL) {
-		str.Append(L"Not using DXVA");
-		return str;
-	}
-
-	for (const auto& decoder : s_dxva2_vld_decoders) {
-		if (guidDecoder == *decoder.Guid) {
-			str.Append(decoder.Description);
-			return str;
-		}
-	}
-
-	str.Append(L"Unknown");
-	return str;
 }
 
 CStringW DVDtimeToString(const DVD_HMSF_TIMECODE dvd_tc, bool showZeroHours)

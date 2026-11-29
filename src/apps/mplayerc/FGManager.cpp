@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -543,16 +543,19 @@ HRESULT CFGManager::EnumSourceFilters(LPCWSTR lpcwstrFileName, CFGFilterList& fl
 				if (ERROR_SUCCESS == exts.Open(key, L"Extensions", KEY_READ)) {
 					len = std::size(buff);
 					if (ERROR_SUCCESS == exts.QueryStringValue(ext, buff, &len)) {
-						fl.Insert(LookupFilterRegistry(GUIDFromCString(buff), m_override), 4);
+						GUID clsid = GUIDFromCString(buff);
+						fl.Insert(LookupFilterRegistry(clsid, m_override), 4);
 					}
 				}
 
 				len = std::size(buff);
 				if (ERROR_SUCCESS == key.QueryStringValue(L"Source Filter", buff, &len)) {
-					fl.Insert(LookupFilterRegistry(GUIDFromCString(buff), m_override), 5);
+					GUID clsid = GUIDFromCString(buff);
+					fl.Insert(LookupFilterRegistry(clsid, m_override), 5);
 				}
 			}
 
+			// add 'File Source (URL)' if it hasn't been blocked
 			BOOL bIsBlocked = FALSE;
 			for (const auto& pFGF : m_override) {
 				if (pFGF->GetCLSID() == CLSID_URLReader && pFGF->GetMerit() == MERIT64_DO_NOT_USE) {
@@ -560,11 +563,11 @@ HRESULT CFGManager::EnumSourceFilters(LPCWSTR lpcwstrFileName, CFGFilterList& fl
 					break;
 				}
 			}
-
 			if (!bIsBlocked) {
 				fl.Insert(DNew CFGFilterRegistry(CLSID_URLReader), 6);
 			}
-		} else {
+		}
+		else {
 			// check bytes
 
 			CRegKey key;
@@ -1077,7 +1080,36 @@ HRESULT CFGManager::ConnectInternal(IPin* pPinOut, IPin* pPinIn, bool bContinueR
 
 			CComPtr<IBaseFilter> pBF;
 			std::list<CComQIPtr<IUnknown, &IID_IUnknown>> pUnks;
-			if (FAILED(pFGF->Create(&pBF, pUnks))) {
+			hr = pFGF->Create(&pBF, pUnks);
+			if (FAILED(hr)) {
+				// Check if selected video renderer fails to load
+				CLSID filter = pFGF->GetCLSID();
+				if (IsVideoRenderer(filter)) {
+					if (filter == CLSID_EVRAllocatorPresenter) {
+						if (IDYES == AfxMessageBox(
+								L"The Enhanced Video Renderer (custom presenter) has failed to load.\n\n"
+								"This problem is often caused by a bug in the graphics driver. "
+								"Or you may be using a generic driver which has limited capabilities.\n\n"
+								"Do you want to change settings to use Enhanced Video Renderer?\n"
+								"(player restart required)", MB_ICONEXCLAMATION | MB_YESNO, 0)) {
+							GetRenderersSettings().iVideoRenderer = VIDRNDT_EVR;
+						}
+					}
+					else if (filter != CLSID_EnhancedVideoRenderer) {
+						CString msg;
+						msg.Format(
+							L"The selected '%s' has failed to load.\n\n"
+							"Do you want to change settings to use\n"
+							"Enhanced Video Renderer (custom presenter) ?\n"
+							"(player restart required)",
+							pFGF->GetName()
+						);
+						if (IDYES == AfxMessageBox(msg, MB_ICONEXCLAMATION | MB_YESNO, 0)) {
+							GetRenderersSettings().iVideoRenderer = VIDRNDT_EVR_CP;
+						}
+					}
+					return E_ABORT;
+				}
 				continue;
 			}
 
@@ -1261,6 +1293,9 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
 				deadends.emplace_back(std::move(de));
 			}
 		} else if (hr == E_ABORT) {
+			// After calling Abort(), m_bOpeningAborted is true and AddSourceFilterInternal returns E_ABORT.
+			// m_deadends is no longer needed and must be cleared, otherwise CMediaTypesDlg will freeze the player interface.
+			m_deadends.clear(); 
 			m_bOpeningAborted = false;
 			return hr;
 		}
@@ -1306,6 +1341,8 @@ STDMETHODIMP CFGManager::SetLogFile(DWORD_PTR hFile)
 
 STDMETHODIMP CFGManager::Abort()
 {
+	DLog("CFGManager::Abort()");
+
 	if (!m_pUnkInner) {
 		return E_UNEXPECTED;
 	}
@@ -1525,7 +1562,9 @@ STDMETHODIMP CFGManager::ConnectFilter(IBaseFilter* pBF, IPin* pPinIn)
 						if (pmt->majortype == MEDIATYPE_Audio && pPinIn == nullptr) {
 							// Add infinite Pin Tee Filter
 							CComPtr<IBaseFilter> pInfPinTee;
-							pInfPinTee.CoCreateInstance(CLSID_InfTee);
+							if (FAILED(pInfPinTee.CoCreateInstance(CLSID_InfTee))) {
+								break;
+							}
 							AddFilter(pInfPinTee, L"Infinite Pin Tee");
 
 							hr = ConnectFilterDirect(pPin, pInfPinTee, nullptr);
@@ -2002,8 +2041,11 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 		pFGF->m_chkbytes.emplace_back(L"0,2,FFE0,FFE0");               // Mpeg Audio
 		pFGF->m_chkbytes.emplace_back(L"0,10,FFFFFF00000080808080,49443300000000000000");
 		pFGF->m_chkbytes.emplace_back(L"0,2,FFE0,56E0");               // AAC LATM
+		pFGF->m_chkbytes.emplace_back(L"0,2,,AC40");                   // AC4
+		pFGF->m_chkbytes.emplace_back(L"0,2,,AC41");                   // AC4
 		pFGF->m_extensions.emplace_back(L".mp3");
 		pFGF->m_extensions.emplace_back(L".aac");
+		pFGF->m_extensions.emplace_back(L".ac4");
 		m_source.emplace_back(pFGF);
 	}
 
@@ -2068,6 +2110,7 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 		pFGF = DNew CFGFilterInternal<CAudioSourceFilter>(AudioSourceName);
 		pFGF->m_chkbytes.emplace_back(L"0,4,,52494646,8,4,,57415645"); // 'RIFF....WAVE'
 		pFGF->m_chkbytes.emplace_back(L"0,16,,726966662E91CF11A5D628DB04C10000,24,16,,77617665F3ACD3118CD100C04F8EDB8A"); // Wave64
+		pFGF->m_chkbytes.emplace_back(L"0,16,,52463634FFFFFFFF5741564564733634"); // RF64
 		m_source.emplace_back(pFGF);
 	}
 
@@ -2102,6 +2145,7 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 	if (src[SRC_AIFF] && !IsPreview) {
 		pFGF = DNew CFGFilterInternal<CAudioSourceFilter>(AudioSourceName);
 		pFGF->m_chkbytes.emplace_back(L"0,4,,464F524D,8,4,,41494646"); // 'FORM....AIFF'
+		pFGF->m_chkbytes.emplace_back(L"0,4,,464F524D,8,4,,41494643"); // 'FORM....AIFC'
 		m_source.emplace_back(pFGF);
 	}
 
@@ -2317,6 +2361,12 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 		m_transform.emplace_back(pFGF);
 
 		pFGF = DNew CFGFilterInternal<CMpaDecFilter>(
+					(audio[ADEC_AC4]) ? MPCAudioDecName : LowMerit(MPCAudioDecName),
+					(audio[ADEC_AC4]) ? MERIT64_ABOVE_DSHOW : MERIT64_DO_USE);
+		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_DOLBY_AC4);
+		m_transform.emplace_back(pFGF);
+
+		pFGF = DNew CFGFilterInternal<CMpaDecFilter>(
 					(audio[ADEC_DTS]) ? MPCAudioDecName : LowMerit(MPCAudioDecName),
 					(audio[ADEC_DTS]) ? MERIT64_ABOVE_DSHOW : MERIT64_DO_USE);
 		pFGF->AddType(MEDIATYPE_DVD_ENCRYPTED_PACK, MEDIASUBTYPE_DTS);
@@ -2413,6 +2463,8 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_ALAW);
 		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_MULAW);
 		/* todo: this should not depend on PCM */
+		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_MS_ADPCM);
+		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IMA_ADPCM);
 		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IMA4);
 		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_ADPCM_SWF);
 		pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IMA_AMV);
@@ -2595,7 +2647,6 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 				(video[VDEC_UNCOMPRESSED] || IsPreview) ? MPCVideoConvName : LowMerit(MPCVideoConvName),
 				(video[VDEC_UNCOMPRESSED] || IsPreview) ? (MERIT64_PREFERRED - 0x100) : MERIT64_DO_USE); // merit of video converter must be lower than merit of video renderers
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_v210);
-	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_V410);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_r210);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_R10g);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_R10k);
@@ -2616,6 +2667,7 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_YV12);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_YV16);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_YV24);
+	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_AYUV);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_BGR48);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_BGRA64);
 	pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_b48r);
@@ -2682,6 +2734,11 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 	// mainconcept color space converter
 	m_transform.emplace_back(DNew CFGFilterRegistry(GUIDFromCString(L"{272D77A0-A852-4851-ADA4-9091FEAD4C86}"), MERIT64_DO_NOT_USE));
 
+#ifndef _WIN64
+	// PICVideo Lossless JPEG Decompressor (pvljpg20.dll) since causes a crash
+	m_transform.emplace_back(DNew CFGFilterRegistry(GUIDFromCString(L"{BA310CC1-470D-11D3-962F-00500471FDDC}"), MERIT64_DO_NOT_USE));
+#endif
+
 	// Accusoft PICVideo M-JPEG Codec 2.1 since causes a DEP crash
 	m_transform.emplace_back(DNew CFGFilterRegistry(GUIDFromCString(L"{4C4CD9E1-F876-11D2-962F-00500471FDDC}"), MERIT64_DO_NOT_USE));
 
@@ -2692,58 +2749,58 @@ CFGManagerCustom::CFGManagerCustom(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
 	m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VideoRendererDefault, MERIT64_DO_NOT_USE));
 	m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VideoRenderer, MERIT64_DO_NOT_USE));
 
+	// We are blocking the AVI Decompressor filter because some VFW codecs cause modern applications to crash.
+	// Problematic 64-bit VFW codecs:
+	// - ffdshow vfw codec (ff_vfw.dll)
+	// - Logitech Video (I420) codec (lvcod64.dll)
+	// - MLC lossless codec (mlc.dl)
+	// - Proxy Codec64 (pxc0.dll)
+	// Problematic 32-bit VFW codecs:
+	// - PICVideo Lossles JPEG Codec (pvljpg20.dll)
+	m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AVIDec, MERIT64_DO_NOT_USE));
+
 	// Subtitle renderers
 
 	bool VRwithSR =
-		rs.iVideoRenderer == VIDRNDT_MADVR  ||
 		rs.iVideoRenderer == VIDRNDT_EVR_CP ||
 		rs.iVideoRenderer == VIDRNDT_SYNC   ||
-		rs.iVideoRenderer == VIDRNDT_MPCVR;
+		rs.iVideoRenderer == VIDRNDT_MPCVR  ||
+		rs.iVideoRenderer == VIDRNDT_MADVR  ||
+		rs.iVideoRenderer == VIDRNDT_FRANKY;
 
 	switch (s.iSubtitleRenderer) {
 		case SUBRNDT_NONE:
 		case SUBRNDT_ISR:
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter, MERIT64_DO_NOT_USE));
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter_autoloading, MERIT64_DO_NOT_USE));
+
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_DO_NOT_USE));
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterModAutoLoad, MERIT64_DO_NOT_USE));
 			break;
 		case SUBRNDT_VSFILTER:
+			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter, MERIT64_PREFERRED));
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter_autoloading, MERIT64_ABOVE_DSHOW));
+
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_DO_NOT_USE));
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterModAutoLoad, MERIT64_DO_NOT_USE));
 			break;
 		case SUBRNDT_XYSUBFILTER:
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter, MERIT64_DO_NOT_USE));
 			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter_autoloading, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterModAutoLoad, MERIT64_DO_NOT_USE));
+
 			if (VRwithSR) {
-				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_ABOVE_DSHOW));
+				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_PREFERRED));
+				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_ABOVE_DSHOW));
 			} else {
 				// Prevent XySubFilter from connecting while renderer is not compatible
 				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_DO_NOT_USE));
 				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_DO_NOT_USE));
 			}
-#if ENABLE_ASSFILTERMOD
-		case SUBRNDT_ASSFILTERMOD:
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_VSFilter_autoloading, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter, MERIT64_DO_NOT_USE));
-			m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_DO_NOT_USE));
-			if (VRwithSR) {
-				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_ABOVE_DSHOW));
-			} else {
-				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_DO_NOT_USE));
-				m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterModAutoLoad, MERIT64_DO_NOT_USE));
-			}
-			break;
-#endif
 	}
+
+	// blocking the problematic AssFilterMod
+	m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterMod, MERIT64_DO_NOT_USE));
+	m_transform.emplace_back(DNew CFGFilterRegistry(CLSID_AssFilterModAutoLoad, MERIT64_DO_NOT_USE));
 
 	// Overrides
 	WORD merit_low = 1;
@@ -2782,15 +2839,15 @@ STDMETHODIMP CFGManagerCustom::AddFilter(IBaseFilter* pBF, LPCWSTR pName)
 {
 	CAutoLock cAutoLock(this);
 
-	HRESULT hr;
-
-	if (FAILED(hr = __super::AddFilter(pBF, pName))) {
+	HRESULT hr = __super::AddFilter(pBF, pName);
+	if (FAILED(hr)) {
 		return hr;
 	}
 
 	CAppSettings& s = AfxGetAppSettings();
+	CLSID clsid = GetCLSID(pBF);
 
-	if (GetCLSID(pBF) == CLSID_DMOWrapperFilter) {
+	if (clsid == CLSID_DMOWrapperFilter) {
 		if (CComQIPtr<IPropertyBag> pPB = pBF) {
 			CComVariant var(true);
 			pPB->Write(CComBSTR(L"_HIRESOUTPUT"), &var);
@@ -2799,6 +2856,7 @@ STDMETHODIMP CFGManagerCustom::AddFilter(IBaseFilter* pBF, LPCWSTR pName)
 
 	if (CComQIPtr<IExFilterConfig> pEFC = pBF) {
 		pEFC->Flt_SetBool("stereodownmix", s.bAudioMixer && s.nAudioMixerLayout == SPK_STEREO && s.bAudioStereoFromDecoder);
+		pEFC->Flt_SetInt("codePage", ExpandCodePage(s.iSubtitleDefaultCodePage));
 	}
 
 	if (CComQIPtr<IAudioSwitcherFilter> pASF = pBF) {
@@ -2870,6 +2928,9 @@ CFGManagerPlayer::CFGManagerPlayer(LPCWSTR pName, LPUNKNOWN pUnk, HWND hWnd, int
 				break;
 			case VIDRNDT_MADVR:
 				CheckAddRenderer(CLSID_madVR, CLSID_madVRAllocatorPresenter, L"madVR Renderer");
+				break;
+			case VIDRNDT_FRANKY:
+				CheckAddRenderer(CLSID_FrankyRenderer, CLSID_FrankyAllocatorPresenter, L"FrankyRenderer");
 				break;
 			case VIDRNDT_NULL_ANY:
 				pFGF = DNew CFGFilterInternal<CNullVideoRenderer>(L"Null Video Renderer (Any)", MERIT64_ABOVE_DSHOW + 2);
@@ -3029,7 +3090,7 @@ STDMETHODIMP CFGManagerDVD::AddSourceFilter(LPCWSTR lpcwstrFileName, LPCWSTR lpc
 	pDVDC->SetOption(DVD_HMSF_TimeCodeEvents, TRUE);
 
 	if (clsid == CLSID_DVDNavigator) {
-		CResetDVD(CString(buff));
+		CResetDVD resetDVD(buff);
 	}
 
 	*ppFilter = pBF.Detach();

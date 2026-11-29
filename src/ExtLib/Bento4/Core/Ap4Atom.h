@@ -491,6 +491,9 @@ const AP4_Atom::Type AP4_ATOM_TYPE_AP4X = AP4_ATOM_TYPE('a','p','4','x');
 // Avid DNxHD
 const AP4_Atom::Type AP4_ATOM_TYPE_AVdn = AP4_ATOM_TYPE('A','V','d','n');
 const AP4_Atom::Type AP4_ATOM_TYPE_AVdh = AP4_ATOM_TYPE('A','V','d','h');
+// APV
+const AP4_Atom::Type AP4_ATOM_TYPE_apv1 = AP4_ATOM_TYPE('a','p','v','1');
+const AP4_Atom::Type AP4_ATOM_TYPE_apvC = AP4_ATOM_TYPE('a','p','v','C');
 // FFV1
 const AP4_Atom::Type AP4_ATOM_TYPE_FFV1 = AP4_ATOM_TYPE('F','F','V','1');
 // VC-1
@@ -529,6 +532,7 @@ const AP4_Atom::Type AP4_ATOM_TYPE_vp09 = AP4_ATOM_TYPE('v','p','0','9');
 const AP4_Atom::Type AP4_ATOM_TYPE_VPCC = AP4_ATOM_TYPE('v','p','c','C');
 // AV1
 const AP4_Atom::Type AP4_ATOM_TYPE_av01 = AP4_ATOM_TYPE('a','v','0','1');
+const AP4_Atom::Type AP4_ATOM_TYPE_dav1 = AP4_ATOM_TYPE('d','a','v','1');
 const AP4_Atom::Type AP4_ATOM_TYPE_AV1C = AP4_ATOM_TYPE('a','v','1','C');
 // Vidvox Hap
 const AP4_Atom::Type AP4_ATOM_TYPE_Hap1 = AP4_ATOM_TYPE('H','a','p','1');
@@ -554,6 +558,8 @@ const AP4_Atom::Type AP4_ATOM_TYPE_SHQ4 = AP4_ATOM_TYPE('S','H','Q','4');
 const AP4_Atom::Type AP4_ATOM_TYPE_SHQ5 = AP4_ATOM_TYPE('S','H','Q','5');
 const AP4_Atom::Type AP4_ATOM_TYPE_SHQ7 = AP4_ATOM_TYPE('S','H','Q','7');
 const AP4_Atom::Type AP4_ATOM_TYPE_SHQ9 = AP4_ATOM_TYPE('S','H','Q','9');
+// AC-4
+const AP4_Atom::Type AP4_ATOM_TYPE_AC_4 = AP4_ATOM_TYPE('a','c','-','4');
 
 // fragmented atom ...
 const AP4_Atom::Type AP4_ATOM_TYPE_MVEX = AP4_ATOM_TYPE('m','v','e','x');

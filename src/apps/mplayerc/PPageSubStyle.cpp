@@ -22,6 +22,29 @@
 #include "stdafx.h"
 #include "MainFrm.h"
 #include "PPageSubStyle.h"
+#include "controls/DarkTheme.h"
+
+const struct {
+	BYTE charSet;
+	const WCHAR* name;
+} s_CharSetTable[] = {
+	{ ANSI_CHARSET,        L"ANSI"        },
+	{ DEFAULT_CHARSET,     L"DEFAULT"     },
+	{ SHIFTJIS_CHARSET,    L"SHIFTJIS"    },
+	{ HANGUL_CHARSET,      L"HANGUL"      },
+	{ GB2312_CHARSET,      L"GB2312"      },
+	{ CHINESEBIG5_CHARSET, L"CHINESEBIG5" },
+	{ JOHAB_CHARSET,       L"JOHAB"       },
+	{ HEBREW_CHARSET,      L"HEBREW"      },
+	{ ARABIC_CHARSET,      L"ARABIC"      },
+	{ GREEK_CHARSET,       L"GREEK"       },
+	{ TURKISH_CHARSET,     L"TURKISH"     },
+	{ VIETNAMESE_CHARSET,  L"VIETNAMESE"  },
+	{ THAI_CHARSET,        L"THAI"        },
+	{ EASTEUROPE_CHARSET,  L"EASTEUROPE"  },
+	{ RUSSIAN_CHARSET,     L"RUSSIAN"     },
+	{ BALTIC_CHARSET,      L"BALTIC"      },
+};
 
 // CPPageSubStyle dialog
 
@@ -66,8 +89,6 @@ void CPPageSubStyle::DoDataExchange(CDataExchange* pDX)
 	CPPageBase::DoDataExchange(pDX);
 
 	DDX_Control(pDX, IDC_BUTTON1, m_font);
-	DDX_CBIndex(pDX, IDC_COMBO1, m_iCharset);
-	DDX_Control(pDX, IDC_COMBO1, m_charset);
 	DDX_Control(pDX, IDC_EDIT3, m_spacing);
 	DDX_Control(pDX, IDC_EDIT4, m_angle);
 	DDX_Control(pDX, IDC_SPIN10, m_anglespin);
@@ -148,6 +169,9 @@ BOOL CPPageSubStyle::OnInitDialog()
 	m_marginbottomspin.SetRange(-10000, 10000);
 	for (auto& slider : m_alphasliders) {
 		slider.SetRange(0, 255);
+		// These sliders lose their dark NM_CUSTOMDRAW channel after the Reset button, so
+		// owner-draw them fully (deterministic dark groove + celeste thumb).
+		DarkTheme::MakeTrackbarOwnerDrawn(slider.GetSafeHwnd());
 	}
 
 	Init();
@@ -160,17 +184,6 @@ BOOL CPPageSubStyle::OnInitDialog()
 void CPPageSubStyle::Init()
 {
 	m_font.SetWindowTextW(m_stss->fontName);
-	m_iCharset = -1;
-
-	for (int i = 0; i < CharSetLen; i++) {
-		CString str;
-		str.Format(L"%s (%d)", CharSetNames[i], CharSetList[i]);
-		AddStringData(m_charset, str, CharSetList[i]);
-
-		if (m_stss->charSet == CharSetList[i]) {
-			m_iCharset = i;
-		}
-	}
 
 	// TODO: allow floats in these edit boxes
 	m_spacing = m_stss->fontSpacing;
@@ -210,10 +223,6 @@ void CPPageSubStyle::Init()
 BOOL CPPageSubStyle::OnApply()
 {
 	UpdateData();
-
-	if (m_iCharset >= 0) {
-		m_stss->charSet = m_charset.GetItemData(m_iCharset);
-	}
 
 	m_stss->fontSpacing   = m_spacing;
 	m_stss->fontAngleZ    = m_angle;
@@ -257,8 +266,6 @@ void CPPageSubStyle::OnBnClickedButton1()
 		}
 
 		m_font.SetWindowTextW(str);
-
-		SelectByItemData(m_charset, lf.lfCharSet);
 
 		*m_stss = lf;
 
@@ -329,9 +336,17 @@ void CPPageSubStyle::OnCustomDrawBtns(NMHDR *pNMHDR, LRESULT *pResult)
 			dc.Attach(pNMCD->hdc);
 			CRect r;
 			CopyRect(&r,&pNMCD->rc);
-			CPen penFrEnabled (PS_SOLID, 0, GetSysColor(COLOR_BTNTEXT));
-			CPen penFrDisabled (PS_SOLID, 0, GetSysColor(COLOR_BTNSHADOW));
+			const bool bDark = DarkTheme::IsActive();
+			CPen penFrEnabled (PS_SOLID, 0, bDark ? DarkTheme::CtrlBorderColor() : GetSysColor(COLOR_BTNTEXT));
+			CPen penFrDisabled (PS_SOLID, 0, bDark ? DarkTheme::CtrlBorderColor() : GetSysColor(COLOR_BTNSHADOW));
 			CPen *penOld = dc.SelectObject(&penFrEnabled);
+			// Dark only: fill the rounded swatch's surround with the page colour so no light ring shows.
+			// Light keeps the DC's default brush, exactly as upstream draws it.
+			CBrush brBack(DarkTheme::FaceColor());
+			CBrush* pOldBrush = bDark ? dc.SelectObject(&brBack) : nullptr;
+			if (bDark) {
+				dc.FillSolidRect(&r, DarkTheme::FaceColor()); // avoid a light ring around the rounded swatch
+			}
 
 			if (CDIS_HOT == pNMCD->uItemState || CDIS_HOT + CDIS_FOCUS == pNMCD->uItemState || CDIS_DISABLED == pNMCD->uItemState) {
 				dc.SelectObject(&penFrDisabled);
@@ -355,6 +370,9 @@ void CPPageSubStyle::OnCustomDrawBtns(NMHDR *pNMHDR, LRESULT *pResult)
 			}
 
 			dc.SelectObject(&penOld);
+			if (pOldBrush) {
+				dc.SelectObject(pOldBrush);
+			}
 			dc.Detach();
 
 			*pResult = CDRF_SKIPDEFAULT;

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -24,6 +24,7 @@
 #include "ItemPropertiesDlg.h"
 #include "FavoriteOrganizeDlg.h"
 #include "DSUtil/std_helper.h"
+#include "controls/DarkTheme.h"
 
 // CFavoriteOrganizeDlg dialog
 
@@ -178,6 +179,8 @@ BOOL CFavoriteOrganizeDlg::OnInitDialog()
 
 	EnableSaveRestore(IDS_R_DLG_ORGANIZE_FAV);
 
+	DarkTheme::ThemeDialog(GetSafeHwnd());
+
 	return TRUE;
 }
 
@@ -211,20 +214,31 @@ void CFavoriteOrganizeDlg::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStr
 
 	CDC* pDC = CDC::FromHandle(lpDrawItemStruct->hDC);
 
+	// This list is owner-drawn, so ThemeDialog can't recolour it — paint the rows in the dark palette
+	// ourselves (the fixed light COLOR_WINDOW / black text left the items white on the dark theme).
+	const bool dark = DarkTheme::IsActive();
+
 	CBrush b;
 	if (!!m_list.GetItemState(nItem, LVIS_SELECTED)) {
-		b.CreateSolidBrush(0xf1dacc);
+		b.CreateSolidBrush(dark ? RGB(38, 79, 120) : 0xf1dacc);
 		pDC->FillRect(rcItem, &b);
 		b.DeleteObject();
-		b.CreateSolidBrush(0xc56a31);
+		b.CreateSolidBrush(dark ? RGB(76, 194, 255) : 0xc56a31);
 		pDC->FrameRect(rcItem, &b);
 	} else {
-		b.CreateSysColorBrush(COLOR_WINDOW);
+		if (dark) {
+			b.CreateSolidBrush(DarkTheme::FaceColor());
+		} else {
+			b.CreateSysColorBrush(COLOR_WINDOW);
+		}
 		pDC->FillRect(rcItem, &b);
 	}
 
-	CString str;
-	pDC->SetTextColor(0);
+	CStringW str;
+	if (dark) {
+		pDC->SetBkMode(TRANSPARENT); // don't paint a light box behind the text over the dark row
+	}
+	pDC->SetTextColor(dark ? DarkTheme::TextColor() : 0);
 
 	str = m_list.GetItemText(nItem, 0);
 	pDC->TextOut(rcItem.left + 3, (rcItem.top + rcItem.bottom - pDC->GetTextExtent(str).cy) / 2, str);
@@ -390,8 +404,8 @@ void CFavoriteOrganizeDlg::OnUpdateDeleteBn(CCmdUI* pCmdUI)
 void CFavoriteOrganizeDlg::MoveItem(int nItem, int offset)
 {
 	DWORD_PTR data = m_list.GetItemData(nItem);
-	CString strName = m_list.GetItemText(nItem, 0);
-	CString strPos = m_list.GetItemText(nItem, 1);
+	CStringW strName = m_list.GetItemText(nItem, 0);
+	CStringW strPos = m_list.GetItemText(nItem, 1);
 
 	m_list.DeleteItem(nItem);
 

@@ -1,5 +1,5 @@
 /*
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -30,14 +30,35 @@
 #define IDS_R_FILTERS_PRIORITY				L"FiltersPriority"
 #define IDS_R_PNSPRESETS					L"Settings\\PnSPresets"
 
-#define IDS_RS_FAV_REMEMBERPOS				L"FavRememberPos"
-#define IDS_RS_FAV_RELATIVEDRIVE			L"FavRelativeDrive"
-#define IDS_RS_FILEPOS						L"RememberFilePos"
-#define IDS_RS_DVDPOS						L"RememberDVDPos"
-#define IDS_RS_LANGUAGE						L"Language"
-#define IDS_RS_GLOBALMEDIA					L"UseGlobalMedia"
+ // Player
+#define IDS_RS_MULTIINST					L"MultipleInstances"
 #define IDS_RS_TITLEBARTEXT					L"TitleBarText"
 #define IDS_RS_SEEKBARTEXT					L"SeekBarText"
+
+#define IDS_RS_KEEPHISTORY					L"KeepHistory"
+#define IDS_RS_HISTORY_ENTRIES_MAX			L"HistoryEntriesMax"
+#define IDS_RS_REMEMBER_FILEPOS				L"RememberFilePos"
+#define IDS_RS_REMEMBER_DVDPOS				L"RememberDVDPos"
+
+#define IDS_RS_RECENT_FILES_NUMBER			L"RecentFilesNumber"
+#define IDS_RS_RECENT_FILES_MENU_ELLIPSIS	L"RecentFilesMenuEllipsis"
+#define IDS_RS_RECENT_FILES_SHOW_URL_TITLE	L"RecentFilesShowUrlTitle"
+
+#define IDS_RS_PLAYLIST_REMEMBERMAIN		L"RememberMainPlaylist"
+#define IDS_RS_PANSCANZOOM					L"PanScanZoom"
+#define IDS_RS_TRAYICON						L"TrayIcon"
+#define IDS_RS_HIDECDROMSSUBMENU			L"HideCDROMsSubMenu"
+#define IDS_RS_PRIORITY						L"Priority"
+
+#define IDS_RS_NETWORKTIMEOUT				L"NetworkTimeout"
+#define IDS_RS_NETRECEIVETIMEOUT			L"NetworkReceiveTimeout"
+//
+
+#define IDS_RS_FAV_REMEMBERPOS				L"FavRememberPos"
+#define IDS_RS_FAV_RELATIVEDRIVE			L"FavRelativeDrive"
+#define IDS_RS_LANGUAGE						L"Language"
+#define IDS_RS_GLOBALMEDIA					L"UseGlobalMedia"
+
 #define IDS_RS_CONTROLSTATE					L"ControlState"
 #define IDS_RS_LOOP							L"Loop"
 #define IDS_RS_LOOPNUM						L"LoopNum"
@@ -48,6 +69,8 @@
 #define IDS_RS_AUTORELOADEXTSUBTITLES		L"AutoReloadExtSubtitles"
 #define IDS_RS_USE_SUBRESYNC				L"UseSubresync"
 #define IDS_RS_SUBTITLEPATHS				L"SubtitlePaths"
+#define IDS_RS_SUBTITLE_DEFAULT_CODEPAGE	L"SubtitleDefaultCodePage"
+#define IDS_RS_SUBTITLE_AUTODETECTCODEPAGE	L"SubtitleAutoDetectCodePage"
 #define IDS_RS_USEDEFAULTSUBTITLESSTYLE		L"UseDefaultsubtitlesStyle"
 #define IDS_RS_THUMBWIDTH					L"ThumbWidth"
 
@@ -99,6 +122,9 @@
 #define IDS_RS_MOUSE_BTN_LEFT_OPENRECENT	L"ButtonLeftOpenRecent"
 #define IDS_RS_MOUSE_BTN_LEFT_DBLCLICK		L"ButtonLeftDblClick"
 #define IDS_RS_MOUSE_EASYMOVE				L"EasyMove"
+#define IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED	L"LongPressLeftSpeed"
+#define IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_RATE	L"LongPressLeftSpeedRate"
+#define IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_DELAY	L"LongPressLeftSpeedDelay"
 #define IDS_RS_MOUSE_BTN_RIGHT				L"ButtonRight"
 #define IDS_RS_MOUSE_BTN_MIDDLE				L"ButtonMiddle"
 #define IDS_RS_MOUSE_BTN_X1					L"ButtonX1"
@@ -124,18 +150,17 @@
 // ÎnlineServices
 #define IDS_R_ONLINESERVICES				L"OnlineServices"
 #define IDS_R_YOUTUBECACHE					L"OnlineServices\\YoutubeCache"
-#define IDS_RS_YOUTUBE_PAGEPARSER			L"YoutubePageParser"
-#define IDS_RS_YOUTUBE_VIDEOFORMAT			L"YoutubeVideoFormat"
-#define IDS_RS_YOUTUBE_RESOLUTION			L"YoutubeResolution"
-#define IDS_RS_YOUTUBE_60FPS				L"Youtube60fps"
-#define IDS_RS_YOUTUBE_HDR					L"YoutubeHDR"
-#define IDS_RS_YOUTUBE_AUDIOFORMAT			L"YoutubeAudioFormat"
-#define IDS_RS_YOUTUBE_AUDIOLANGUAGE		L"YoutubeAudioLanguage"
-#define IDS_RS_YOUTUBE_LOAD_PLAYLIST		L"YoutubeLoadPlaylist"
 #define IDS_RS_YDL_ENABLE					L"YDLEnable"
 #define IDS_RS_YDL_EXEPATH					L"YDLExePath"
+#define IDS_RS_YDL_VCODEC					L"YDLVideoCodec"
+#define IDS_RS_YDL_ACODEC					L"YDLAudioCodec"
 #define IDS_RS_YDL_MAXHEIGHT				L"YDLMaxHeight"
-#define IDS_RS_YDL_MAXIMUM_QUALITY			L"YDLMaximumQuality"
+#define IDS_RS_YDL_HIGHFPS					L"YDLHighFps"
+#define IDS_RS_YDL_HDR						L"YDLHDR"
+#define IDS_RS_YDL_HIGHBITRATE				L"YDLHighBitrate"
+#define IDS_RS_YDL_AUDIOLANGUAGE			L"YDLAudioLanguage"
+#define IDS_RS_YDL_PLAYLIST					L"YDLLoadPlaylist"
+#define IDS_RS_YOUTUBE_PLAYLIST_PARSER		L"YoutubePlaylistParser"
 #define IDS_RS_ACESTREAM_ADDRESS			L"AceStreamAddress"
 #define IDS_RS_TORRSERVER_ADDRESS			L"TorrServerAddress"
 
@@ -202,8 +227,8 @@
 #define IDS_RS_TOOLBARCOLORFACE				L"ToolbarColorFace"
 #define IDS_RS_TOOLBARCOLOROUTLINE			L"ToolbarColorOutline"
 #define IDS_RS_DARKMENU						L"DarkMenu"
-#define IDS_RS_DARKMENU_BLURBEHIND			L"DarkMenuBlurBehind"
 #define IDS_RS_DARKTITLE					L"DarkTitle"
+#define IDS_RS_DARKDIALOGS					L"DarkDialogs"
 
 // FullScreen
 #define IDS_RS_LAUNCHFULLSCREEN				L"LaunchFullScreen"
@@ -222,7 +247,6 @@
 // Playlist
 #define IDS_RS_PLAYLIST						L"Playlist"
 #define IDS_RS_PLAYLIST_SHUFFLE				L"Shuffle"
-#define IDS_RS_PLAYLIST_REMEMBERMAIN		L"RememberMainPlaylist"
 #define IDS_RS_PLAYLIST_HIDEINFULLSCREEN	L"HideInFullScreen"
 #define IDS_RS_PLAYLIST_SHOWPTOOLTIP		L"ShowTooltip"
 #define IDS_RS_PLAYLIST_SHOWSEARCHBAR		L"ShowSearchBar"
@@ -238,12 +262,10 @@
 #define IDS_RS_SHADERLIST					L"ShaderList"
 #define IDS_RS_SHADERLISTSCREENSPACE		L"ShaderListScreenSpace"
 #define IDS_RS_SHADERS11POSTSCALE			L"Shaders11PostScale"
-#define IDS_RS_TITLEBARTEXTTITLE			L"TitleBarTextTitle"
 #define IDS_RS_REWIND						L"Rewind"
 #define IDS_RS_VOLUME_STEP					L"VolumeStep"
 #define IDS_RS_SPEED_STEP					L"SpeedStep"
 #define IDS_RS_SPEED_NOTRESET				L"SpeedNotReset"
-#define IDS_RS_MULTIINST					L"MultipleInstances"
 #define IDS_RS_ALWAYSONTOP					L"AlwaysOnTop"
 #define IDS_RS_SPSTYLE						L"SPDefaultStyle"
 #define IDS_RS_SPOVERRIDEPLACEMENT			L"SPOverridePlacement"
@@ -255,10 +277,7 @@
 #define IDS_RS_DEFAULTVIDEOFRAME			L"DefaultVideoFrame"
 #define IDS_RS_NOSMALLUPSCALE				L"NoSmallUpscale"
 #define IDS_RS_NOSMALLDOWNSCALE				L"NoSmallDownscale"
-#define IDS_RS_PANSCANZOOM					L"PanScanZoom"
 #define IDS_RS_BUFFERDURATION				L"BufferDuration"
-#define IDS_RS_NETWORKTIMEOUT				L"NetworkTimeout"
-#define IDS_RS_NETRECEIVETIMEOUT			L"NetworkReceiveTimeout"
 #define IDS_RS_SUBDELAYINTERVAL				L"SubDelayInterval"
 #define IDS_RS_LOGOFILE						L"LogoFile"
 #define IDS_RS_AUDIOWINDOWMODE				L"AudioWindowMode"
@@ -275,7 +294,6 @@
 #define IDS_RS_SEARCHKEYFRAMES				L"SearchKeyframes"
 #define IDS_RS_WINLIRCADDR					L"WinLircAddr"
 #define IDS_RS_WINLIRC						L"UseWinLirc"
-#define IDS_RS_TRAYICON						L"TrayIcon"
 #define IDS_RS_KEEPASPECTRATIO				L"KeepAspectRatio"
 #define IDS_RS_UICEADDR						L"UICEAddr"
 #define IDS_RS_UICE							L"UseUICE"
@@ -283,18 +301,12 @@
 #define IDS_RS_JUMPDISTM					L"JumpDistM"
 #define IDS_RS_JUMPDISTL					L"JumpDistL"
 #define IDS_RS_REPORTFAILEDPINS				L"ReportFailedPins"
-#define IDS_RS_KEEPHISTORY					L"KeepHistory"
-#define IDS_RS_RECENT_FILES_NUMBER			L"RecentFilesNumber"
-#define IDS_RS_RECENT_FILES_MENU_ELLIPSIS	L"RecentFilesMenuEllipsis"
-#define IDS_RS_RECENT_FILES_SHOW_URL_TITLE	L"RecentFilesShowUrlTitle"
-#define IDS_RS_HISTORY_ENTRIES_MAX			L"HistoryEntriesMax"
+
 #define IDS_RS_LOGOID						L"LogoID2"
 #define IDS_RS_LOGOEXT						L"LogoExt"
 #define IDS_RS_COMPMONDESKARDIFF			L"CompMonDeskARDiff"
-#define IDS_RS_HIDECDROMSSUBMENU			L"HideCDROMsSubMenu"
 #define IDS_RS_ONTOP						L"OnTop"
 #define IDS_RS_SNAPSHOTPATH					L"SnapShotPath"
-#define IDS_RS_PRIORITY						L"Priority"
 #define IDS_RS_SNAPSHOTEXT					L"SnapShotExt"
 #define IDS_RS_SNAPSHOT_SUBTITLES			L"SnapShotSubtitles"
 #define IDS_RS_ISDB							L"ISDb"
@@ -309,6 +321,7 @@
 #define IDS_RS_WIN7TASKBAR					L"UseWin7TaskBar"
 #define IDS_RS_EXIT_AFTER_PB				L"ExitAfterPlayBack"
 #define IDS_RS_CLOSE_FILE_AFTER_PB			L"CloseFileAfterPlayBack"
+#define IDS_RS_CLOSE_FILE_AFTER_PB_AND_MINIMIZE L"CloseFileAfterPlayBackAndMinimize"
 #define IDS_RS_NEXT_AFTER_PB				L"SearchInDirAfterPlayBack"
 #define IDS_RS_NEXT_AFTER_PB_LOOPED			L"SearchInDirAfterPlayBackLooped"
 #define IDS_RS_NO_SEARCH_IN_FOLDER			L"DontUseSearchInFolder"
@@ -332,6 +345,7 @@
 #define IDS_RS_MIN_MPLS_DURATION			L"MinMPlsDuration"
 #define IDS_RS_MINI_DUMP					L"MiniDump"
 #define IDS_RS_FFMPEG_EXEPATH				L"FFmpegExePath"
+#define IDS_RS_FFMPEG_MERGE					L"FFmpegMerge"
 
 #define IDS_RS_LCD_SUPPORT					L"LcdSupport"
 #define IDS_RS_WINMEDIACONTROLS				L"WinMediaControls"

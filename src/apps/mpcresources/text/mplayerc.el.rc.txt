@@ -1,7 +1,7 @@
 ﻿BEGIN DIALOGEX IDD_ABOUTBOX LINES 26
 3		"Περί"
 7		"MPC-BE"
-8		"Copyright © 2002-2025 βλέπε Authors.txt"
+8		"Copyright © 2002-2026 βλέπε Authors.txt"
 10		"Έκδοση :"
 11		"MPC-BE Compiler :"
 12		"FFmpeg Compiler :"
@@ -90,8 +90,8 @@ BEGIN DIALOGEX IDD_FILEPROPDETAILS LINES 20
 16		"Δημιουργήθηκε:"
 END
 
-BEGIN DIALOGEX IDD_FILEPROPRES LINES 10
-8		"Αποθήκευση ως..."
+BEGIN DIALOGEX IDD_FILEPROPRES LINES 11
+9		"Αποθήκευση ως..."
 END
 
 BEGIN DIALOGEX IDD_GOTO_DLG LINES 14
@@ -298,7 +298,7 @@ BEGIN DIALOGEX IDD_PPAGEFULLSCREEN LINES 34
 32		"Επαναφορά ανάλυσης στην έξοδο του προγράμματος"
 END
 
-BEGIN DIALOGEX IDD_PPAGEINTERFACE LINES 44
+BEGIN DIALOGEX IDD_PPAGEINTERFACE LINES 43
 6		"Χρήση του ""σκοτεινού"" θέματος (προεπιλογή)"
 7		"Φωτεινότητα :"
 9		"Ρύθμιση του χρώματος από την ένδειξη του ήχου:"
@@ -311,17 +311,17 @@ BEGIN DIALOGEX IDD_PPAGEINTERFACE LINES 44
 16		"G:"
 17		"B:"
 21		"Ενεργοποίηση σκοτεινού μενού"
-22		"Use Blur Behind effect (Windows 10 and above)"
-24		"Enable dark title (Windows 10 and above)"
-27		"Χρήση συμβουλής χρόνου:"
-29		"Χρήση της προεπισκόπησης στην αναζήτηση"
-30		"Μέγεθος σε σχέση με το πλάτος της οθόνης:"
-34		"Online"
-35		"Εμφάνιση σημάνσεων κεφαλαίων στη γραμμή αναζήτησης"
-36		"Χρήση εναέριας μπάρας"
-37		"Μέγεθος γραμματοσειράς λίστας αναπαραγωγής:"
-40		"Controls size:"
-42		"Χρήση χαρακτηριστικών γραμμής εργασίας των Windows 7"
+22		"Enable dark title (Windows 10 or later)"
+24		"Controls size:"
+26		"Enable dark dialogs (Windows 10 or later)"
+28		"Χρήση συμβουλής χρόνου:"
+30		"Χρήση της προεπισκόπησης στην αναζήτηση"
+31		"Μέγεθος σε σχέση με το πλάτος της οθόνης:"
+35		"Online"
+36		"Εμφάνιση σημάνσεων κεφαλαίων στη γραμμή αναζήτησης"
+37		"Χρήση εναέριας μπάρας"
+38		"Μέγεθος γραμματοσειράς λίστας αναπαραγωγής:"
+41		"Χρήση χαρακτηριστικών γραμμής εργασίας των Windows 7"
 END
 
 BEGIN DIALOGEX IDD_PPAGEINTERNALFILTERS LINES 22
@@ -366,14 +366,17 @@ BEGIN DIALOGEX IDD_PPAGEMISC LINES 36
 35		"Εξαγωγή"
 END
 
-BEGIN DIALOGEX IDD_PPAGEMOUSE LINES 17
+BEGIN DIALOGEX IDD_PPAGEMOUSE LINES 22
 5		"Αριστερό πλήκτρο"
 6		"Κλικ"
 8		"Εάν δεν έχει φορτωθεί τίποτα, ανοίξτε το πρόσφατο αρχείο"
 10		"Διπλό κλικ"
 12		"Move window by the video area"
-13		"Right click"
-16		"Προεπιλογή"
+13		"Enable long press speed-up"
+14		"Long press speed"
+16		"Long press delay"
+18		"Right click"
+21		"Προεπιλογή"
 END
 
 BEGIN DIALOGEX IDD_PPAGEOSD LINES 26
@@ -483,45 +486,48 @@ BEGIN DIALOGEX IDD_PPAGESUBRENDERING LINES 30
 29		"Εάν παρακάμψετε κι ενεργοποιήσετε την εξομάλυνση γραφικών πλήρους οθόνης κάπου στις ρυθμίσεις της κάρτας γραφικών σας, οι υπότιτλοι δεν πρόκειται να φανούν καλύτερα, αλλά σίγουρα θα τρώνε από τον επεξεργαστή σας."
 END
 
-BEGIN DIALOGEX IDD_PPAGESUBSTYLE LINES 67
+BEGIN DIALOGEX IDD_PPAGESUBSTYLE LINES 66
 5		"Γραμματοσειρά"
 6		"Γραμματοσειρά"
-8		"Διαστήματα"
-10		"Γωνία (z,°)"
-13		"Κλίμακα (x,%)"
-16		"Κλίμακα (y,%)"
-19		"Στυλ περιγράμματος"
-20		"Περίγραμμα"
-21		"Αδιαφανές πλαίσιο"
-22		"Πάχος περιγράμ."
-24		"Βάθος σκιάς"
-26		"Στοίχιση οθόνης && Περιθώρια"
-36		"Αριστερά"
-39		"Δεξιά"
-42		"Κορυφή"
-45		"Βάση"
-48		"Θέση υποτίτλων σε σχέση με το καρέ του βίντεο"
-50		"Χρώματα && Διαφάνεια"
-53		"Πρωτεύον"
-54		"PRI"
-56		"Δευτερεύον"
-57		"SEC"
-59		"Περίγραμμα"
-60		"OUTL"
-62		"Σκιά"
-63		"SHAD"
-65		"Σύνδεση καναλιών άλφα"
-66		"Επαναφορά"
+7		"Διαστήματα"
+9		"Γωνία (z,°)"
+12		"Κλίμακα (x,%)"
+15		"Κλίμακα (y,%)"
+18		"Στυλ περιγράμματος"
+19		"Περίγραμμα"
+20		"Αδιαφανές πλαίσιο"
+21		"Πάχος περιγράμ."
+23		"Βάθος σκιάς"
+25		"Στοίχιση οθόνης && Περιθώρια"
+35		"Αριστερά"
+38		"Δεξιά"
+41		"Κορυφή"
+44		"Βάση"
+47		"Θέση υποτίτλων σε σχέση με το καρέ του βίντεο"
+49		"Χρώματα && Διαφάνεια"
+52		"Πρωτεύον"
+53		"PRI"
+55		"Δευτερεύον"
+56		"SEC"
+58		"Περίγραμμα"
+59		"OUTL"
+61		"Σκιά"
+62		"SHAD"
+64		"Σύνδεση καναλιών άλφα"
+65		"Επαναφορά"
 END
 
-BEGIN DIALOGEX IDD_PPAGESUBTITLES LINES 16
+BEGIN DIALOGEX IDD_PPAGESUBTITLES LINES 21
 5		"Απόδοση υπότιτλου:"
-7		"Κατάλογοι αυτόματης φόρτωσης"
-9		"Επαναφορά"
-10		"Προτίμηση εξωτερικών υπότιτλων πάνω στους ενσωματωμένους υπότιτλους"
-12		"Παράβλεψη ενσωματωμένων υπότιτλων"
-13		"Αυτόματη επαναφόρτωση αρχείων υποτίτλων μετά από ανίχνευση τροποποίησης"
-15		"Χρήση Subresync"
+7		"Properties"
+8		"Κατάλογοι αυτόματης φόρτωσης"
+10		"Επαναφορά"
+11		"Προτίμηση εξωτερικών υπότιτλων πάνω στους ενσωματωμένους υπότιτλους"
+13		"Παράβλεψη ενσωματωμένων υπότιτλων"
+14		"Αυτόματη επαναφόρτωση αρχείων υποτίτλων μετά από ανίχνευση τροποποίησης"
+16		"Χρήση Subresync"
+18		"Default code page:"
+20		"Automatically detect code page"
 END
 
 BEGIN DIALOGEX IDD_PPAGESYNC LINES 26
@@ -600,22 +606,21 @@ BEGIN DIALOGEX IDD_PPAGEWINDOWSIZE LINES 28
 27		"Προσκόλληση στις άκρες της επιφάνειας εργασίας"
 END
 
-BEGIN DIALOGEX IDD_PPAGEYOUTUBE LINES 31
-5		"YouTube"
-6		"Χρήση ενσωματωμένης μορφής στην ιστοσελίδα"
-7		"Preferred video format:"
-10		"60 fps"
-11		"HDR"
-12		"Preferred audio format:"
-14		"Preferred audio track language:"
-16		"Φόρτωση λίστας αναπαραγωγής"
-18		"youtube-dl, yt-dlp"
+BEGIN DIALOGEX IDD_PPAGEYOUTUBE LINES 30
+5		"Preferred video format:"
+8		"50/60 fps"
+9		"HDR"
+10		"Preferred audio format:"
+12		"Preferred audio track language:"
+14		"Φόρτωση λίστας αναπαραγωγής"
+16		"Use the built-in YouTube playlist parser"
+18		"yt-dlp"
 19		"Executable file:"
-21		"Μέγιστο ύψος βίντεο:"
-23		"Επιλογή μέγιστων fps ή bitrate"
-24		"Διεύθυνση AceStream:"
-26		"Διεύθυνση MatriX (TorrServer):"
-29		"User agent:"
+21		"Select max bitrate"
+22		"Διεύθυνση AceStream:"
+24		"Διεύθυνση MatriX (TorrServer):"
+27		"User agent:"
+29		"Προεπιλογή"
 END
 
 BEGIN DIALOGEX IDD_SAVEIMAGEDIALOGTEMPL LINES 9
@@ -978,7 +983,7 @@ BEGIN MENU IDR_POPUPMAIN LINES 166
 164		"Έ&ξοδος"
 END
 
-BEGIN MENU IDR_POPUP_AFTERPLAYBACK LINES 20
+BEGIN MENU IDR_POPUP_AFTERPLAYBACK LINES 21
 5		"----------- Μόνο τώρα ----------"
 6		"Έξοδος"
 7		"Αναμονή"
@@ -990,9 +995,10 @@ BEGIN MENU IDR_POPUP_AFTERPLAYBACK LINES 20
 13		"----------- Κάθε φορά -----------"
 14		"Έξοδος"
 15		"Κλείσιμο αρχείου"
-16		"Αναπαραγωγή επόμενου στο φάκελο"
-17		"Αναπ/γωγή επόμενου στο φάκελο (κυκλικά)"
-18		"Καμία ενέργεια"
+16		"Close file and minimize player"
+17		"Αναπαραγωγή επόμενου στο φάκελο"
+18		"Αναπ/γωγή επόμενου στο φάκελο (κυκλικά)"
+19		"Καμία ενέργεια"
 END
 
 BEGIN MENU IDR_POPUP_NAVIGATE LINES 16
@@ -1092,6 +1098,7 @@ STRING IDD_PPAGEWINDOWSIZE		"Αναπαραγωγός::Μέγεθος παραθ
 STRING IDD_PPAGEYOUTUBE		"Αναπαραγωγή::Online υπηρεσίες"
 STRING IDF_LOGO1		"Προεπιλογή"
 STRING IDR_MAINFRAME		"MPC-BE"
+STRING IDS_ADDITIONAL_AUDIO_PATHS		".\\fandub;"
 STRING IDS_ADDTOPLAYLISTROMCLIPBOARD		"Add to playlist from clipboard"
 STRING IDS_ADDTOPLS_FROMDIR_ALL		"all files from folder"
 STRING IDS_ADDTOPLS_FROMDIR_NONE		"nothing"
@@ -1099,6 +1106,7 @@ STRING IDS_ADDTOPLS_FROMDIR_SIMILAR		"similar files from folder"
 STRING IDS_ADD_TO_PLAYLIST		"Προσθήκη στη λίστα αναπαραγωγής του MPC-BE"
 STRING IDS_AFTERPLAYBACK_CLOSE		"Μετά την αναπαραγωγή: Έξοδος"
 STRING IDS_AFTERPLAYBACK_CLOSE_FILE		"Μετά την αναπαραγωγή: Πάντα κλείσιμο αρχείου"
+STRING IDS_AFTERPLAYBACK_CLOSE_FILE_AND_MINIMIZE		"After Playback: Always close file and minimize player"
 STRING IDS_AFTERPLAYBACK_DONOTHING		"Μετά την αναπαραγωγή: Καμία ενέργεια"
 STRING IDS_AFTERPLAYBACK_EXIT		"Μετά την αναπαραγωγή: Πάντα έξοδος"
 STRING IDS_AFTERPLAYBACK_HIBERNATE		"Μετά την αναπαραγωγή: Αδρανοποίηση"
@@ -1324,6 +1332,7 @@ STRING IDS_ARS_FORMAT		"Μορφή:"
 STRING IDS_ARS_INPUT		"Εισόδου"
 STRING IDS_ARS_MODE		"Λειτουργία:"
 STRING IDS_ARS_OUTPUT		"Εξόδου"
+STRING IDS_ARS_PAUSE_KEEP_ACTIVE		"Keep audio device active when paused"
 STRING IDS_ARS_RELEASE_DEVICE_IDLE		"Απελευθέρωση συσκευής όταν είναι αδρανής"
 STRING IDS_ARS_SAMPLERATE		"Ρυθμός δειγματοληψίας:"
 STRING IDS_ARS_SHARED		"Κοινόχρηστο"
@@ -1332,6 +1341,7 @@ STRING IDS_ARS_STATUS		"Status"
 STRING IDS_ARS_SYSTEM_LAYOUT_CHANNELS		"Χρήση καναλιών διάταξης συστήματος"
 STRING IDS_ARS_TIP_ALT_CHECK_FORMAT		"The renderer will try to initialize the device skipping some checks."
 STRING IDS_ARS_TIP_BITEXACT_OUTPUT		"If possible, the audio will be sent out in its original format.\nOtherwise, the format specified in the system settings will be used."
+STRING IDS_ARS_TIP_PAUSE_KEEP_ACTIVE		"The renderer will send inaudible noise to the audio device."
 STRING IDS_ARS_WASAPI_METHOD		"Μέθοδος WASAPI:"
 STRING IDS_ARS_WASAPI_MODE		"Λειτουργία WASAPI:"
 STRING IDS_AUDIOWINDOW_COVER		"εμφάνιση εικόνων γραφικών/εξωφύλλου άλμπουμ"
@@ -1451,6 +1461,7 @@ STRING IDS_CUSTOM_CHANNEL_MAPPING		"Εναλλαγή προσαρμοσμένη�
 STRING IDS_DESC_EVR		"Πρόγραμμα απόδοσης βίντεο με υποστήριξη αποκωδικοποίησης υλικού."
 STRING IDS_DESC_EVR_CP		"Το ίδιο με το EVR, αλλά με το Allocator-Presenter για υποτιτλισμούς και μεταεπεξεργασία."
 STRING IDS_DESC_EVR_SYNC		"Το ίδιο με το EVR (CP), αλλά προσφέρει πολλές επιλογές για συγχρονισμό του ρυθμού καρέ βίντεο με το ρυθμό ανανέωσης της οθόνης για την εξάλειψη των παραλείψεων ή των διπλών καρέ βίντεο."
+STRING IDS_DESC_FRANKY_VR		"libplacebo based renderer."
 STRING IDS_DESC_HAALI_VR		"Μοιάζει με VMR-9, αλλά χρησιμοποιεί ένα πραγματικό δικυβικό resizer."
 STRING IDS_DESC_MADVR		"Υψηλής ποιότητας απόδοση, απαιτεί GPU που υποστηρίζει D3D9 ή μεταγενέστερη έκδοση."
 STRING IDS_DESC_MPC_VR		"Video renderer with support for Direct3D 11."
@@ -1625,6 +1636,7 @@ STRING IDS_MAINFRM_DIR_CHECK		"Περιλαμβάνονται υποφάκελο
 STRING IDS_MAINFRM_DIR_TITLE		"Επιλέξτε κατάλογο"
 STRING IDS_MENU_VIDEO_ANGLE		"&Γωνία βίντεο"
 STRING IDS_MENU_VIDEO_STREAM		"&Ροή βίντεο"
+STRING IDS_MERGE_USING_FFMPEG		"Merge files using FFmpeg"
 STRING IDS_MERGING_FILES		"Merging files..."
 STRING IDS_MFMT_3G2		"3G2"
 STRING IDS_MFMT_3GP		"3GP"
@@ -1870,6 +1882,7 @@ STRING IDS_PPAGE_FS_OTHER		"Άλλη"
 STRING IDS_PPAGE_OUTPUT_DXR		"Απόδοση βίντεο Haali"
 STRING IDS_PPAGE_OUTPUT_EVR		"Βελτιωμένη απόδοση βίντεο"
 STRING IDS_PPAGE_OUTPUT_EVR_CUSTOM		"Βελτιωμένη απόδοση βίντεο (προσαρμοσμένη απόδοση)"
+STRING IDS_PPAGE_OUTPUT_FRANKY		"FrankyRenderer"
 STRING IDS_PPAGE_OUTPUT_MADVR		"madVR"
 STRING IDS_PPAGE_OUTPUT_MPCVR		"Απόδοση βίντεο MPC"
 STRING IDS_PPAGE_OUTPUT_NULL_ANY		"Ψευδής (οτιδήποτε)"
@@ -1884,6 +1897,11 @@ STRING IDS_PPSDB_BADURL		"Εσφαλμένη διεύθυνση. Δεν υπάρ
 STRING IDS_PPSDB_PROTOCOLERR		"Ασυμφωνία έκδοσης πρωτοκόλλου. Παρακαλώ να αναβαθμίσετε το πρόγραμμα αναπαραγωγής ή να επιλέξετε μια διαφορετική διεύθυνση!"
 STRING IDS_PPSDB_URLCORRECT		"Η διεύθυνση URL φαίνεται να είναι σωστή!"
 STRING IDS_PROPERTIESFOR		"Ιδιότητες για '%s'"
+STRING IDS_PROPSHEET_DESC		"Description"
+STRING IDS_PROPSHEET_FILE_FONT		"%hs font"
+STRING IDS_PROPSHEET_FILE_IMAGE		"%hs image"
+STRING IDS_PROPSHEET_MIME		"MIME type"
+STRING IDS_PROPSHEET_NAME		"Name"
 STRING IDS_PROPSHEET_PROPERTIES		"Ιδιότητες"
 STRING IDS_PUBLISHED		"Δημοσιεύθηκε: "
 STRING IDS_RECENT_FILES		"Πρόσφατα αρχεία"
@@ -1982,6 +2000,7 @@ STRING IDS_SUBTITLES_STEREO_DONTUSE		"Χωρίς χρήση"
 STRING IDS_SUBTITLES_STEREO_SIDEBYSIDE		"Δίπλα-Δίπλα"
 STRING IDS_SUBTITLES_STEREO_TOPANDBOTTOM		"Επάνω και Κάτω"
 STRING IDS_SUBTITLES_STYLES		"&Στυλ..."
+STRING IDS_SUBTITLES_SYSTEM_CODEPAGE		"System code page - %u"
 STRING IDS_SUBTITLE_STREAM		"Υπότιτλοι: %s"
 STRING IDS_SUBTITLE_STREAM_OFF		"Υπότιτλοι: όχι"
 STRING IDS_SUB_COPYTOCLIPBOARD		"Αντιγραφή των εμφανιζόμενων υποτίτλων στο πρόχειρο"

@@ -134,10 +134,12 @@ private:
 	void ResolveLinkFiles(std::list<CString> &fns);
 
 	bool ParseMPCPlayList(const CString& fn);
-	bool SaveMPCPlayList(const CString& fn, const CTextFile::enc e, const bool bRemovePath);
+	bool SaveMPCPlayList(const CString& fn, const UINT e, const bool bRemovePath);
 
 	bool ParseM3UPlayList(CString fn);
 	bool ParseCUEPlayList(CString fn);
+	bool ParseASXPlayList(CString fn);
+	bool ParseDplPlayList(CString fn);
 
 	void SetupList();
 	void UpdateList();
@@ -226,11 +228,20 @@ private:
 	tab_button_t m_tab_buttons[3] = {
 		{L"<"},
 		{L">"},
-		{L"::", CRect(), true}
+		{L"::", {}, true}
 	};
 
-	std::map<CString, HICON> m_icons;
-	std::map<CString, HICON> m_icons_large;
+	struct HICONDeleter {
+		void operator()(HICON icon) const noexcept {
+			if (icon) {
+				DestroyIcon(icon);
+			}
+		}
+	};
+	using HICONPtr = std::unique_ptr<std::remove_pointer<HICON>::type, HICONDeleter>;
+
+	std::map<CString, HICONPtr> m_icons;
+	std::map<CString, HICONPtr> m_icons_large;
 
 	void TDrawBar();
 	void TDrawSearchBar();
@@ -253,7 +264,7 @@ private:
 	size_t m_cntOffset = 0;
 
 	int m_nSearchBarHeight = 20;
-	CColorEdit m_REdit;
+	CColorEdit m_FilterEdit;
 
 	int TGetFirstVisible();
 	int TGetOffset();

@@ -1,5 +1,5 @@
 /*
- * (C) 2025 see Authors.txt
+ * (C) 2025-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,14 +21,15 @@
 #include "stdafx.h"
 #include "MainFrm.h"
 #include "PPageOSD.h"
+#include "controls/DarkTheme.h"
 
-int CALLBACK EnumFontProc(ENUMLOGFONT FAR* lf, NEWTEXTMETRIC FAR* tm, int FontType, LPARAM dwData)
+static int CALLBACK EnumFontProc(ENUMLOGFONT FAR* lf, NEWTEXTMETRIC FAR* tm, DWORD FontType, LPARAM dwData)
 {
 	std::vector<CString>* fontnames = (std::vector<CString>*)dwData;
 
 	if (FontType == TRUETYPE_FONTTYPE) {
-		if (fontnames->empty() || fontnames->back().Compare(lf->elfFullName) != 0) {
-			fontnames->emplace_back(lf->elfFullName);
+		if (fontnames->empty() || fontnames->back().Compare(lf->elfLogFont.lfFaceName) != 0) {
+			fontnames->emplace_back(lf->elfLogFont.lfFaceName);
 		}
 	}
 
@@ -50,7 +51,7 @@ void CPPageOSD::DoDataExchange(CDataExchange* pDX)
 	DDX_Check(pDX, IDC_SHOW_OSD, m_bShowOSD);
 	DDX_Check(pDX, IDC_CHECK14,  m_bOSDFileName);
 	DDX_Check(pDX, IDC_CHECK15,  m_bOSDSeekTime);
-	
+
 	DDX_Control(pDX, IDC_COMBO1, m_cbFontName);
 	DDX_CBString(pDX, IDC_COMBO1, m_FontName);
 	DDX_Control(pDX, IDC_EDIT3, m_edFontSize);
@@ -128,7 +129,7 @@ BOOL CPPageOSD::OnInitDialog()
 	m_edFontSize.SetRange(8, 40);
 	m_spFontSize.SetRange(8, 40);
 	m_edFontSize = s.nOSDSize;
-	
+
 	UpdateData(FALSE);
 
 	return TRUE;
@@ -336,9 +337,17 @@ void CPPageOSD::OnCustomDrawBtns(NMHDR* pNMHDR, LRESULT* pResult)
 			dc.Attach(pNMCD->hdc);
 			CRect r;
 			CopyRect(&r, &pNMCD->rc);
-			CPen penFrEnabled(PS_SOLID, 0, GetSysColor(COLOR_BTNTEXT));
-			CPen penFrDisabled(PS_SOLID, 0, GetSysColor(COLOR_BTNSHADOW));
+			const bool bDark = DarkTheme::IsActive();
+			CPen penFrEnabled(PS_SOLID, 0, bDark ? DarkTheme::CtrlBorderColor() : GetSysColor(COLOR_BTNTEXT));
+			CPen penFrDisabled(PS_SOLID, 0, bDark ? DarkTheme::CtrlBorderColor() : GetSysColor(COLOR_BTNSHADOW));
 			CPen* penOld = dc.SelectObject(&penFrEnabled);
+			// Dark only: fill the rounded swatch's surround with the page colour so no light ring shows.
+			// Light keeps the DC's default brush, exactly as upstream draws it.
+			CBrush brBack(DarkTheme::FaceColor());
+			CBrush* pOldBrush = bDark ? dc.SelectObject(&brBack) : nullptr;
+			if (bDark) {
+				dc.FillSolidRect(&r, DarkTheme::FaceColor()); // avoid a light ring around the rounded swatch
+			}
 
 			if (CDIS_HOT == pNMCD->uItemState || CDIS_HOT + CDIS_FOCUS == pNMCD->uItemState || CDIS_DISABLED == pNMCD->uItemState) {
 				dc.SelectObject(&penFrDisabled);
@@ -359,6 +368,9 @@ void CPPageOSD::OnCustomDrawBtns(NMHDR* pNMHDR, LRESULT* pResult)
 			}
 
 			dc.SelectObject(&penOld);
+			if (pOldBrush) {
+				dc.SelectObject(pOldBrush);
+			}
 			dc.Detach();
 
 			*pResult = CDRF_SKIPDEFAULT;

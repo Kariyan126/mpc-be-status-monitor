@@ -1,6 +1,6 @@
 ﻿/*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -39,7 +39,7 @@
 #include "OpenMediaData.h"
 #include "FileDropTarget.h"
 #include "KeyProvider.h"
-#include "PlayerYouTube.h"
+#include "PlayerYtDlp.h"
 #include "SvgHelper.h"
 #include "HistoryDlg.h"
 
@@ -84,7 +84,6 @@
 
 #define USE_MEDIAINFO_STATIC
 #include <MediaInfo/MediaInfo.h>
-using namespace MediaInfoLib;
 
 #include <filesystem>
 
@@ -395,7 +394,8 @@ public:
 		TIMER_STATUSERASER,
 		TIMER_FLYBARWINDOWHIDER,
 		TIMER_DM_AUTOCHANGING,
-		TIMER_PAUSE
+		TIMER_PAUSE,
+		TIMER_MOUSE_LEFT_LONGPRESS_SPEED
 	};
 
 	void SetColorMenu();
@@ -486,7 +486,22 @@ private:
 	double m_ZoomX, m_ZoomY, m_PosX, m_PosY;
 	int m_iDefRotation;
 
-	SessionInfo m_SessionInfo;
+	struct {
+		SessionInfo Session;           // data for history
+
+		CStringW FileName;             // file name without path
+		CStringW RenderedPath;         // real path to media data (relevant for YouTube and others)
+		bool     bUpdateTitle = false; // radio broadcast is possible and the title change should be checked
+
+		void Clear() {
+			Session.NewPath(L"");
+			FileName.Empty();
+			RenderedPath.Empty();
+			bUpdateTitle = false;
+		}
+	} m_PlaybackInfo;
+	SessionInfo& m_SessionInfo = m_PlaybackInfo.Session; // data for history
+
 	DVD_DOMAIN m_iDVDDomain;
 	DWORD m_iDVDTitle = 0;
 	DWORD m_iDVDTitleForHistory = 0;
@@ -496,30 +511,23 @@ private:
 	std::list<SessionInfo> m_FavFiles;   // used in SetupFavoritesSubMenu and OnFavoritesFile
 	std::list<SessionInfo> m_FavDVDs;    // used in SetupFavoritesSubMenu and OnFavoritesDVD
 
-	CStringW m_FileName;
-	bool m_bUpdateTitle = false;
-	void ClearPlaybackInfo()
-	{
-		m_SessionInfo.NewPath("");
-		m_FileName.Empty();
-		m_bUpdateTitle = false;
-	}
 	LPCWSTR GetFileNameOrTitleOrPath() {
 		return
-			m_FileName.GetLength() ? m_FileName.GetString() :
+			m_PlaybackInfo.FileName.GetLength() ? m_PlaybackInfo.FileName.GetString() :
 			m_SessionInfo.Title.GetLength() ? m_SessionInfo.Title.GetString() :
 			m_SessionInfo.Path.GetString();
 	}
 	LPCWSTR GetTitleOrFileNameOrPath() {
 		return
 			m_SessionInfo.Title.GetLength() ? m_SessionInfo.Title.GetString() :
-			m_FileName.GetLength() ? m_FileName.GetString() :
+			m_PlaybackInfo.FileName.GetLength() ? m_PlaybackInfo.FileName.GetString() :
 			m_SessionInfo.Path.GetString();
 	}
 
-	CString m_strPlaybackRenderedPath;
-
 	bool m_bOpening = false;
+
+	void CheckMediaInfoFps(const OpenFileData* pFileData, const OpenDVDData* pDVDData);
+	CStringW CheckOpenYtDlp(OpenFileData& ofd);
 
 	// Operations
 	bool OpenMediaPrivate(std::unique_ptr<OpenMediaData>& pOMD);
@@ -529,7 +537,7 @@ private:
 	CWnd *GetModalParent() { return this; }
 
 	CString OpenCreateGraphObject(OpenMediaData* pOMD);
-	CString OpenFile(OpenFileData* pOFD);
+	CString OpenFile(OpenFileData* pOFD, const CStringW& youtubeUrl);
 	CString OpenDVD(OpenDVDData* pODD);
 	CString OpenCapture(OpenDeviceData* pODD);
 	HRESULT OpenBDAGraph();
@@ -684,7 +692,7 @@ public:
 
 	bool m_bTrayIcon;
 	void ShowTrayIcon(bool fShow);
-	void SetTrayTip(CString str);
+	void SetTrayTip(const CStringW& str);
 
 	CSize GetVideoSize();
 
@@ -831,10 +839,18 @@ public:
 	afx_msg LRESULT OnDwmSendIconicLivePreviewBitmap(WPARAM, LPARAM);
 	afx_msg void OnSetFocus(CWnd* pOldWnd);
 	afx_msg void OnGetMinMaxInfo(MINMAXINFO* lpMMI);
-	afx_msg void OnMove(int x, int y);
+
+	afx_msg void ClipRectToMonitor(LPRECT prc);
+	int snap_x, snap_y;
+	BOOL m_bWndZoomed;
+	RECT rc_forceNP;
+
+	afx_msg void OnEnterSizeMove();
 	afx_msg void OnMoving(UINT fwSide, LPRECT pRect);
-	afx_msg void OnSize(UINT nType, int cx, int cy);
+	afx_msg void OnMove(int x, int y);
 	afx_msg void OnSizing(UINT nSide, LPRECT pRect);
+	afx_msg void OnSize(UINT nType, int cx, int cy);
+
 	afx_msg void OnDisplayChange();
 	afx_msg void OnWindowPosChanging(WINDOWPOS* lpwndpos);
 	afx_msg BOOL OnQueryEndSession();
@@ -860,13 +876,6 @@ public:
 	afx_msg void SaveAppSettings();
 
 	BOOL MouseMessage(UINT id, UINT nFlags, CPoint point);
-
-	afx_msg void OnEnterSizeMove();
-	afx_msg void ClipRectToMonitor(LPRECT prc);
-	int snap_Margin, snap_x, snap_y;
-	BOOL isSnapClose(int a, int b);
-	BOOL m_bWndZoomed;
-	RECT rc_forceNP;
 
 	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
@@ -1072,6 +1081,7 @@ public:
 	afx_msg void OnUpdatePlayResetRate(CCmdUI* pCmdUI);
 	afx_msg void OnPlayChangeAudDelay(UINT nID);
 	afx_msg void OnUpdatePlayChangeAudDelay(CCmdUI* pCmdUI);
+	afx_msg void OnAudDelayOnOff();
 	afx_msg void OnPlayFiltersCopyToClipboard();
 	afx_msg void OnPlayFilters(UINT nID);
 	afx_msg void OnUpdatePlayFilters(CCmdUI* pCmdUI);
@@ -1196,14 +1206,9 @@ public:
 	long		m_lSubtitleShift;
 	__int64		m_rtCurSubPos;
 
-	Youtube::YoutubeFields m_youtubeFields;
-	Youtube::YoutubeUrllist m_youtubeUrllist;
-	Youtube::YoutubeUrllist m_youtubeAudioUrllist;
-	std::vector<uint8_t> m_youtubeThumbnailData;
+	YT_DLP		m_YtDlp;
 	bool m_bYoutubeOpened = false;
 	std::atomic_bool m_bYoutubeOpening = false;
-
-	const CString GetAltFileName();
 
 	bool		m_bInOptions;
 	bool		m_bStopTunerScan;
@@ -1328,8 +1333,17 @@ public:
 private:
 	int			GetStreamCount(DWORD dwSelGroup);
 
+	bool		IsLeftLongPressSpeedAvailable(UINT nFlags) const;
+	void		BeginLeftLongPressSpeed(UINT nFlags, CPoint point);
+	bool		CancelLeftLongPressSpeed(bool bRestoreRate);
+
 	BOOL		m_bLeftMouseDown			= FALSE;
 	BOOL		m_bLeftMouseDownFullScreen	= FALSE;
+	bool		m_bLeftLongPressSpeedCandidate = false;
+	bool		m_bLeftLongPressSpeedActive = false;
+	bool		m_bLeftLongPressSpeedDelayedClick = false;
+	CPoint		m_leftLongPressSpeedPoint;
+	double		m_leftLongPressSpeedPreviousRate = 1.0;
 	bool		m_bWaitingRButtonUp = false;
 
 	int			m_nAudioTrackStored    = -1;
@@ -1401,4 +1415,8 @@ private:
 	bool m_bIsLiveOnline = false;
 
 	void SaveHistory();
+
+	void Run();
+	void Pause();
+	void Stop();
 };

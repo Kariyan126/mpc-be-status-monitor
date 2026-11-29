@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -42,7 +42,7 @@
 #define FLV_AUDIO_NELLY   6 // Nellymoser
 // 7 = G.711 A-law logarithmic PCM (reserved)
 // 8 = G.711 mu-law logarithmic PCM (reserved)
-// 9 = reserved
+#define FLV_AUDIO_OPUS    9 // Opus
 #define FLV_AUDIO_AAC     10 // AAC
 #define FLV_AUDIO_SPEEX   11 // Speex
 // 14 = MP3 8 kHz (reserved)
@@ -63,6 +63,7 @@
 // These identifiers are not from the specification, they are just made up and can be anything.
 #define FLV_VIDEO_AV1     20 // AV1
 #define FLV_VIDEO_VP9     21 // VP9
+#define FLV_VIDEO_VVC     22 // VVC
 
 #define AMF_END_OF_OBJECT			0x09
 
@@ -71,7 +72,7 @@
 #define KEYFRAMES_BYTEOFFSET_TAG	L"filepositions"
 
 #define IsValidTag(TagType)			(TagType == FLV_AUDIODATA || TagType == FLV_VIDEODATA || TagType == FLV_SCRIPTDATA)
-#define IsAVCCodec(VideoTag)		(!VideoTag.ExHeader && (VideoTag.CodecID == FLV_VIDEO_AVC || VideoTag.CodecID == FLV_VIDEO_HM91 || VideoTag.CodecID == FLV_VIDEO_HM10 || VideoTag.CodecID == FLV_VIDEO_HEVC))
+#define IsAVCCodec(VideoTag)		(!VideoTag.ExHeader && (VideoTag.CodecID == FLV_VIDEO_AVC || VideoTag.CodecID == FLV_VIDEO_HM91 || VideoTag.CodecID == FLV_VIDEO_HM10 || VideoTag.CodecID == FLV_VIDEO_HEVC || VideoTag.CodecID == FLV_VIDEO_VVC))
 
 #define ValidateTag(t)				(t.DataSize || t.PreviousTagSize)
 
@@ -113,7 +114,7 @@ STDAPI DllRegisterServer()
 {
 	DeleteRegKey(L"Media Type\\Extensions\\", L".flv");
 
-	const std::list<CString> chkbytes = {
+	const std::vector<LPCWSTR> chkbytes = {
 		L"0,4,,464C5601",   // 'FLV\01'
 		L"0,4,,584C5646",   // 'XLVF'
 		L"0,5,,4B444B0000", // 'KDK\00\00'
@@ -196,7 +197,7 @@ CString CFLVSplitterFilter::AMF0GetString(UINT64 end)
 		return L"";
 	}
 
-	m_pFile->ByteRead((BYTE*)name, length);
+	m_pFile->ByteRead(name, length);
 
 	return UTF8orLocalToWStr(name);
 }
@@ -387,9 +388,10 @@ bool CFLVSplitterFilter::ReadTag(VideoTag& vt)
 			case FCC('hvc1'): vt.CodecID = FLV_VIDEO_HEVC; break;
 			case FCC('av01'): vt.CodecID = FLV_VIDEO_AV1;  break;
 			case FCC('vp09'): vt.CodecID = FLV_VIDEO_VP9;  break;
+			case FCC('vvc1'): vt.CodecID = FLV_VIDEO_VVC;  break;
 		}
 
-		if (vt.CodecID == FLV_VIDEO_HEVC && vt.AVCPacketType == PacketType::CodedFrames) {
+		if ((vt.CodecID == FLV_VIDEO_HEVC || vt.CodecID == FLV_VIDEO_VVC) && vt.AVCPacketType == PacketType::CodedFrames) {
 			vt.tsOffset = (UINT32)m_pFile->BitRead(24);
 			vt.tsOffset = (vt.tsOffset + 0xff800000) ^ 0xff800000;
 		}
@@ -611,7 +613,7 @@ HRESULT CFLVSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 			if (type == AMF_DATA_TYPE_STRING && length <= 11) {
 				char name[11];
 				memset(name, 0, 11);
-				m_pFile->ByteRead((BYTE*)name, length);
+				m_pFile->ByteRead(name, length);
 				if (!strncmp(name, "onTextData", length) || (!strncmp(name, "onMetaData", length))) {
 					std::vector<AMF0> AMF0Array;
 					ParseAMF0(next, CString(name), AMF0Array);
@@ -771,11 +773,38 @@ HRESULT CFLVSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 						wfe->cbSize         = configSize;
 
 						m_pFile->Seek(configOffset);
-						m_pFile->ByteRead((BYTE*)(wfe+1), configSize);
+						m_pFile->ByteRead((wfe+1), configSize);
+
+						break;
 					}
+					case FLV_AUDIO_OPUS:
+						if (dataSize > 4 + 10) {
+							auto fourcc = m_pFile->BitRead(32);
+							if (fourcc == 'Opus') {
+								wfe->wFormatTag = WAVE_FORMAT_OPUS;
+								mt.subtype = MEDIASUBTYPE_OPUS;
+								wfe->nSamplesPerSec = 48000;
+								wfe->wBitsPerSample = 16;
+								wfe->nBlockAlign = 1;
+								wfe->nAvgBytesPerSec = 0;
+
+								wfe->cbSize = dataSize - 4;
+								wfe = (WAVEFORMATEX*)mt.ReallocFormatBuffer(sizeof(WAVEFORMATEX) + wfe->cbSize);
+								m_pFile->ByteRead((wfe + 1), wfe->cbSize);
+
+								wfe->nChannels = ((BYTE*)(wfe + 1))[9];
+
+								name += L" Opus";
+							}
+						}
+						break;
 				}
-				wfe->nBlockAlign     = wfe->nChannels * wfe->wBitsPerSample / 8;
-				wfe->nAvgBytesPerSec = wfe->nSamplesPerSec * wfe->nBlockAlign;
+
+
+				if (at.SoundFormat != FLV_AUDIO_OPUS) {
+					wfe->nBlockAlign = wfe->nChannels * wfe->wBitsPerSample / 8;
+					wfe->nAvgBytesPerSec = wfe->nSamplesPerSec * wfe->nBlockAlign;
+				}
 
 				mt.SetSampleSize(wfe->wBitsPerSample * wfe->nChannels / 8);
 
@@ -847,7 +876,8 @@ HRESULT CFLVSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 						name += L" H.263";
 
 						break;
-					case FLV_VIDEO_SCREEN: {
+					case FLV_VIDEO_SCREEN:
+					case FLV_VIDEO_SCREEN2: {
 						m_pFile->BitRead(4);
 						vih->bmiHeader.biWidth  = (LONG)m_pFile->BitRead(12);
 						m_pFile->BitRead(4);
@@ -867,13 +897,14 @@ HRESULT CFLVSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 						vih->bmiHeader.biBitCount = 24;
 						vih->bmiHeader.biSizeImage = DIBSIZE(vih->bmiHeader);
 
-						mt.subtype = FOURCCMap(vih->bmiHeader.biCompression = '1VSF');
+						mt.subtype = FOURCCMap(vt.CodecID == FLV_VIDEO_SCREEN ? vih->bmiHeader.biCompression = '1VSF' : vih->bmiHeader.biCompression = '2VSF');
 						name += L" Screen";
 
 						break;
 					}
 					case FLV_VIDEO_VP6A:  // VP6 with alpha
 						m_pFile->BitRead(24);
+						[[fallthrough]];
 					case FLV_VIDEO_VP6: { // VP6
 						int w, h, arx, ary;
 #ifdef NOVIDEOTWEAK
@@ -1260,6 +1291,48 @@ HRESULT CFLVSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 						fTypeFlagsVideo = true;
 						break;
 					}
+					case FLV_VIDEO_VVC:
+						{
+							if (dataSize < 4 || vt.AVCPacketType != PacketType::SequenceStart) {
+								fTypeFlagsVideo = true;
+								break;
+							}
+
+							UINT32 headerSize = dataSize - 4;
+							std::unique_ptr<BYTE[]> headerData;
+
+							if (headerSize) {
+								headerData = std::make_unique<BYTE[]>(headerSize);
+								m_pFile->ByteRead(headerData.get(), headerSize);
+							}
+
+							if (vWidth && vHeight) {
+								if (headerSize) {
+									vih = reinterpret_cast<VIDEOINFOHEADER*>(mt.ReallocFormatBuffer(sizeof(VIDEOINFOHEADER) + headerSize));
+									bih = &vih->bmiHeader;
+								}
+
+								bih->biSize = sizeof(vih->bmiHeader);
+								bih->biWidth = vWidth;
+								bih->biHeight = vHeight;
+								bih->biPlanes = 1;
+								bih->biBitCount = 24;
+								bih->biSizeImage = DIBSIZE(*bih);
+
+								if (headerSize) {
+									auto extra = reinterpret_cast<BYTE*>(vih + 1);
+									memcpy(extra, headerData.get(), headerSize);
+								}
+
+								mt.subtype = FOURCCMap(bih->biCompression = FCC('VVC1'));
+								name += L" VVC1";
+
+								break;
+							}
+
+							fTypeFlagsVideo = true;
+							break;
+						}
 					default:
 						fTypeFlagsVideo = true;
 				}
@@ -1550,15 +1623,23 @@ bool CFLVSplitterFilter::DemuxLoop()
 					}
 
 					t.TimeStamp += vt.tsOffset;
-				} else if (vt.CodecID == FLV_VIDEO_HEVC && vt.AVCPacketType == PacketType::CodedFrames) {
+				} else if ((vt.CodecID == FLV_VIDEO_HEVC || vt.CodecID == FLV_VIDEO_VVC) && vt.AVCPacketType == PacketType::CodedFrames) {
 					t.TimeStamp += vt.tsOffset;
 				}
 			}
-			if (t.TagType == FLV_AUDIODATA && at.SoundFormat == FLV_AUDIO_AAC) {
-				if (m_pFile->BitRead(8) != 1) {
-					goto NextTag;
+			if (t.TagType == FLV_AUDIODATA) {
+				switch (at.SoundFormat) {
+					case FLV_AUDIO_AAC:
+						if (m_pFile->BitRead(8) != 1) {
+							goto NextTag;
+						}
+						break;
+					case FLV_AUDIO_OPUS:
+						m_pFile->Skip(4);
+						break;
 				}
 			}
+
 			__int64 dataSize = next - m_pFile->GetPos();
 			if (dataSize <= 0) {
 				goto NextTag;

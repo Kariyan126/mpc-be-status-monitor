@@ -1,5 +1,5 @@
 /*
- * (C) 2016-2025 see Authors.txt
+ * (C) 2016-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -25,7 +25,7 @@ bool    ExploreToFile(CString path);
 BOOL    IsUserAdmin();
 CString GetLastErrorMsg(LPWSTR lpszFunction, DWORD dw = GetLastError());
 
-HICON LoadIcon(const CString& fn, bool fSmall);
+HICON LoadFileIcon(const CStringW& fn, bool fSmall);
 bool  LoadType(const CString& fn, CString& type);
 bool  LoadResource(UINT resid, CStringA& str, LPCWSTR restype);
 HRESULT LoadResourceFile(UINT resid, BYTE** ppData, UINT& size);
@@ -35,6 +35,8 @@ CStringW GetDragQueryFileName(HDROP hDrop, UINT iFile);
 void ConvertLongPath(CStringW& path);
 
 WORD AssignedKeyToCmd(UINT keyValue);
+
+HACCEL HandlerForCreateAcceleratorTable(std::vector<ACCEL>& Accel);
 
 enum :UINT {
 	MOUSE_CLICK_LEFT = 1,
@@ -57,6 +59,17 @@ COLORREF ThemeRGB(const int iR, const int iG, const int iB);
 
 const LPCWSTR MonospaceFonts[] = {L"Consolas", L"Lucida Console", L"Courier New", L"" };
 bool IsFontInstalled(LPCWSTR lpszFont);
+
+enum cdrom_t {
+	CDROM_NotFound,
+	CDROM_Audio,
+	CDROM_VideoCD,
+	CDROM_DVDVideo,
+	CDROM_BDVideo,
+	CDROM_DVDAudio,
+	CDROM_Unknown
+};
+cdrom_t GetCDROMType(const WCHAR drive, std::list<CStringW>& files);
 
 //
 // CMPCGradient

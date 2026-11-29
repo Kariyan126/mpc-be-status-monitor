@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,6 +21,8 @@
 
 #include "stdafx.h"
 #include "PPageAccelTbl.h"
+#include "controls/DarkTheme.h"
+#include "Misc.h"
 
 //#define MASK_NUMBER  0xFFF
 #define DUP_KEY      (1<<12)
@@ -121,14 +123,13 @@ CPPageAccelTbl::CPPageAccelTbl()
 	: CPPageBase(CPPageAccelTbl::IDD, CPPageAccelTbl::IDD)
 	, m_list(0)
 	, m_WinLircLink(L"http://winlirc.sourceforge.net/")
-	, m_UIceLink(L"https://web.archive.org/web/20160609195532/http://www.mediatexx.com/") // home site no longer works
 {
 }
 
 BOOL CPPageAccelTbl::PreTranslateMessage(MSG* pMsg)
 {
 	if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN
-			&& (pMsg->hwnd == m_WinLircEdit.m_hWnd || pMsg->hwnd == m_UIceEdit.m_hWnd)) {
+			&& (pMsg->hwnd == m_WinLircEdit.m_hWnd)) {
 		OnApply();
 		return TRUE;
 	}
@@ -266,12 +267,13 @@ CString CPPageAccelTbl::MakeAccelShortcutLabel(ACCEL& a)
 		case VK_PAUSE:      str = L"Pause";       break;
 		case VK_CAPITAL:    str = L"Capital";     break;
 		//case VK_KANA:     str = L"Kana";        break;
-		//case VK_HANGEUL:  str = L"Hangeul";     break;
 		case VK_HANGUL:     str = L"Hangul";      break;
+		case VK_IME_ON:     str = L"IME On";      break;
 		case VK_JUNJA:      str = L"Junja";       break;
 		case VK_FINAL:      str = L"Final";       break;
 		//case VK_HANJA:    str = L"Hanja";       break;
 		case VK_KANJI:      str = L"Kanji";       break;
+		case VK_IME_OFF:    str = L"IME Off";     break;
 		case VK_ESCAPE:     str = L"Escape";      break;
 		case VK_CONVERT:    str = L"Convert";     break;
 		case VK_NONCONVERT: str = L"Non Convert"; break;
@@ -411,10 +413,50 @@ CString CPPageAccelTbl::MakeAccelShortcutLabel(ACCEL& a)
 		case VK_PA1:        str = L"PA1";         break;
 		case VK_OEM_CLEAR:  str = L"OEM Clear";   break;
 		case 0x07:
+		case 0x0A:
+		case 0x0B:
+		case 0x5E:
+		case VK_NAVIGATION_VIEW:
+		case VK_NAVIGATION_MENU:
+		case VK_NAVIGATION_UP:
+		case VK_NAVIGATION_DOWN:
+		case VK_NAVIGATION_LEFT:
+		case VK_NAVIGATION_RIGHT:
+		case VK_NAVIGATION_ACCEPT:
+		case VK_NAVIGATION_CANCEL:
+		case 0xB8:
+		case 0xB9:
+		case 0xC1:
+		case 0xC2:
+		case VK_GAMEPAD_A:
+		case VK_GAMEPAD_B:
+		case VK_GAMEPAD_X:
+		case VK_GAMEPAD_Y:
+		case VK_GAMEPAD_RIGHT_SHOULDER:
+		case VK_GAMEPAD_LEFT_SHOULDER:
+		case VK_GAMEPAD_LEFT_TRIGGER:
+		case VK_GAMEPAD_RIGHT_TRIGGER:
+		case VK_GAMEPAD_DPAD_UP:
+		case VK_GAMEPAD_DPAD_DOWN:
+		case VK_GAMEPAD_DPAD_LEFT:
+		case VK_GAMEPAD_DPAD_RIGHT:
+		case VK_GAMEPAD_MENU:
+		case VK_GAMEPAD_VIEW:
+		case VK_GAMEPAD_LEFT_THUMBSTICK_BUTTON:
+		case VK_GAMEPAD_RIGHT_THUMBSTICK_BUTTON:
+		case VK_GAMEPAD_LEFT_THUMBSTICK_UP:
+		case VK_GAMEPAD_LEFT_THUMBSTICK_DOWN:
+		case VK_GAMEPAD_LEFT_THUMBSTICK_RIGHT:
+		case VK_GAMEPAD_LEFT_THUMBSTICK_LEFT:
+		case VK_GAMEPAD_RIGHT_THUMBSTICK_UP:
+		case VK_GAMEPAD_RIGHT_THUMBSTICK_DOWN:
+		case VK_GAMEPAD_RIGHT_THUMBSTICK_RIGHT:
+		case VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT:
+		case 0xE0:
+			str.Format(L"Reserved (0x%02x)", (WCHAR)a.key);
+			break;
 		case 0x0E:
 		case 0x0F:
-		case 0x16:
-		case 0x1A:
 		case 0x3A:
 		case 0x3B:
 		case 0x3C:
@@ -422,47 +464,6 @@ CString CPPageAccelTbl::MakeAccelShortcutLabel(ACCEL& a)
 		case 0x3E:
 		case 0x3F:
 		case 0x40:
-			str.Format(L"Undefined (0x%02x)", (WCHAR)a.key);
-			break;
-		case 0x0A:
-		case 0x0B:
-		case 0x5E:
-		case 0xB8:
-		case 0xB9:
-		case 0xC1:
-		case 0xC2:
-		case 0xC3:
-		case 0xC4:
-		case 0xC5:
-		case 0xC6:
-		case 0xC7:
-		case 0xC8:
-		case 0xC9:
-		case 0xCA:
-		case 0xCB:
-		case 0xCC:
-		case 0xCD:
-		case 0xCE:
-		case 0xCF:
-		case 0xD0:
-		case 0xD1:
-		case 0xD2:
-		case 0xD3:
-		case 0xD4:
-		case 0xD5:
-		case 0xD6:
-		case 0xD7:
-		case 0xE0:
-			str.Format(L"Reserved (0x%02x)", (WCHAR)a.key);
-			break;
-		case 0x88:
-		case 0x89:
-		case 0x8A:
-		case 0x8B:
-		case 0x8C:
-		case 0x8D:
-		case 0x8E:
-		case 0x8F:
 		case 0x97:
 		case 0x98:
 		case 0x99:
@@ -472,9 +473,6 @@ CString CPPageAccelTbl::MakeAccelShortcutLabel(ACCEL& a)
 		case 0x9D:
 		case 0x9E:
 		case 0x9F:
-		case 0xD8:
-		case 0xD9:
-		case 0xDA:
 		case 0xE8:
 			str.Format(L"Unassigned (0x%02x)", (WCHAR)a.key);
 			break;
@@ -513,11 +511,7 @@ void CPPageAccelTbl::DoDataExchange(CDataExchange* pDX)
 	DDX_Control(pDX, IDC_EDIT1, m_WinLircEdit);
 	DDX_Control(pDX, IDC_STATICLINK, m_WinLircLink);
 	DDX_Check(pDX, IDC_CHECK1, m_bWinLirc);
-	DDX_Text(pDX, IDC_EDIT2, m_UIceAddr);
-	DDX_Control(pDX, IDC_EDIT2, m_UIceEdit);
 	DDX_Control(pDX, IDC_EDIT3, m_FilterEdit);
-	DDX_Control(pDX, IDC_STATICLINK2, m_UIceLink);
-	DDX_Check(pDX, IDC_CHECK9, m_bUIce);
 	DDX_Check(pDX, IDC_CHECK2, m_bGlobalMedia);
 }
 
@@ -563,8 +557,6 @@ BOOL CPPageAccelTbl::OnInitDialog()
 	m_wmcmds = s.wmcmds;
 	m_bWinLirc = s.bWinLirc;
 	m_WinLircAddr = s.strWinLircAddr;
-	m_bUIce = s.bUIce;
-	m_UIceAddr = s.strUIceAddr;
 	m_bGlobalMedia = s.bGlobalMedia;
 
 	ASSERT(std::size(s.AccelTblColWidths) == COL_COUNT);
@@ -572,6 +564,10 @@ BOOL CPPageAccelTbl::OnInitDialog()
 	UpdateData(FALSE);
 
 	{
+		GetDlgItem(IDC_CHECK9)->ShowWindow(SW_HIDE);
+		GetDlgItem(IDC_STATICLINK2)->ShowWindow(SW_HIDE);
+		GetDlgItem(IDC_EDIT2)->ShowWindow(SW_HIDE);
+
 		CRect r;
 		GetDlgItem(IDC_PLACEHOLDER)->GetWindowRect(r);
 		ScreenToClient(r);
@@ -613,6 +609,8 @@ BOOL CPPageAccelTbl::OnInitDialog()
 		SetupColWidths(true);
 	}
 
+	SHAutoComplete(m_FilterEdit, SHACF_AUTOAPPEND_FORCE_OFF | SHACF_AUTOSUGGEST_FORCE_OFF);
+
 	// subclass the keylist control
 	OldControlProc = (WNDPROC) SetWindowLongPtrW(m_list.m_hWnd, GWLP_WNDPROC, (LONG_PTR) ControlProc);
 
@@ -636,7 +634,7 @@ BOOL CPPageAccelTbl::OnApply()
 	if (s.hAccel) {
 		DestroyAcceleratorTable(s.hAccel);
 	}
-	s.hAccel = CreateAcceleratorTableW(Accel.data(), Accel.size());
+	s.hAccel = HandlerForCreateAcceleratorTable(Accel);
 
 	GetParentFrame()->m_hAccelTable = s.hAccel;
 
@@ -644,11 +642,6 @@ BOOL CPPageAccelTbl::OnApply()
 	s.strWinLircAddr = m_WinLircAddr;
 	if (s.bWinLirc) {
 		s.WinLircClient.Connect(m_WinLircAddr);
-	}
-	s.bUIce = !!m_bUIce;
-	s.strUIceAddr = m_UIceAddr;
-	if (s.bUIce) {
-		s.UIceClient.Connect(m_UIceAddr);
 	}
 	s.bGlobalMedia = !!m_bGlobalMedia;
 
@@ -850,11 +843,20 @@ void CPPageAccelTbl::OnCustomdrawList( NMHDR* pNMHDR, LRESULT* pResult )
 		auto itemData = (ITEMDATA*)m_list.GetItemData(pLVCD->nmcd.dwItemSpec);
 		auto dup = itemData->flag;
 
-		if (pLVCD->iSubItem == COL_CMD && dup
+		const bool isDup = (pLVCD->iSubItem == COL_CMD && dup
 				|| pLVCD->iSubItem == COL_KEY && (dup & DUP_KEY)
 				|| pLVCD->iSubItem == COL_APPCMD && (dup & DUP_APPCMD)
-				|| pLVCD->iSubItem == COL_RMCMD && (dup & DUP_RMCMD)) {
+				|| pLVCD->iSubItem == COL_RMCMD && (dup & DUP_RMCMD));
+
+		if (isDup) {
 			pLVCD->clrTextBk = RGB(255, 130, 120);
+			if (DarkTheme::IsActive()) {
+				pLVCD->clrText = RGB(0, 0, 0); // keep the text readable on the highlight
+			}
+		}
+		else if (DarkTheme::IsActive()) {
+			pLVCD->clrTextBk = DarkTheme::FaceColor();
+			pLVCD->clrText   = DarkTheme::TextColor();
 		}
 		else {
 			pLVCD->clrTextBk = GetSysColor(COLOR_WINDOW);
@@ -876,14 +878,6 @@ void CPPageAccelTbl::OnTimer(UINT_PTR nIDEvent)
 		}
 
 		m_WinLircEdit.Invalidate();
-
-		if (m_bUIce) {
-			CString addr;
-			m_UIceEdit.GetWindowTextW(addr);
-			AfxGetAppSettings().UIceClient.Connect(addr);
-		}
-
-		m_UIceEdit.Invalidate();
 
 		m_counter++;
 	} else if (nIDEvent == m_nFilterTimerID) {
@@ -908,8 +902,6 @@ HBRUSH CPPageAccelTbl::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 
 	if (*pWnd == m_WinLircEdit) {
 		status = AfxGetAppSettings().WinLircClient.GetStatus();
-	} else if (*pWnd == m_UIceEdit) {
-		status = AfxGetAppSettings().UIceClient.GetStatus();
 	}
 
 	if (status == 0 || (status == 2 && (m_counter&1))) {
@@ -941,9 +933,6 @@ void CPPageAccelTbl::OnCancel()
 
 	if (!s.bWinLirc) {
 		s.WinLircClient.DisConnect();
-	}
-	if (!s.bUIce) {
-		s.UIceClient.DisConnect();
 	}
 
 	__super::OnCancel();

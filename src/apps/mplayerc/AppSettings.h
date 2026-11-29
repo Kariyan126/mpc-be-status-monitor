@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -31,9 +31,9 @@
 #include <afxsock.h>
 #include "FileItem.h"
 
-constexpr auto EXTENDED_PATH_PREFIX = LR"(\\?\)";
+#include "DSUtil/std_helper.h"
 
-#define ENABLE_ASSFILTERMOD 0
+constexpr auto EXTENDED_PATH_PREFIX = LR"(\\?\)";
 
 // flags for CAppSettings::nCS
 #define CS_NONE			0
@@ -129,7 +129,7 @@ enum {
 	SUBRNDT_ISR,
 	SUBRNDT_VSFILTER,
 	SUBRNDT_XYSUBFILTER,
-	SUBRNDT_ASSFILTERMOD
+	//SUBRNDT_ASSFILTERMOD not used
 };
 
 enum : int {
@@ -170,11 +170,17 @@ enum MCE_RAW_INPUT {
 #define AUDRNDT_NULL_UNCOMP L"Null Audio Renderer (Uncompressed)"
 #define AUDRNDT_MPC         L"MPC Audio Renderer"
 
-#define DEFAULT_AUDIO_PATHS    L".;.\\audio;.\\fandub"
-#define DEFAULT_SUBTITLE_PATHS L".;.\\subtitles;.\\subs;.\\*sub"
+#define DEFAULT_AUDIO_PATHS    L".;.\\audio;.\\sound *"
+#define DEFAULT_SUBTITLE_PATHS L".;.\\subtitles;.\\*subs;.\\*sub;.\\sub *"
 #define DEFAULT_JUMPDISTANCE_1  1000
 #define DEFAULT_JUMPDISTANCE_2  5000
 #define DEFAULT_JUMPDISTANCE_3 20000
+
+#ifdef _WIN64
+	#define DEFAULT_YTDLP_EXE L"yt-dlp.exe"
+#else
+	#define DEFAULT_YTDLP_EXE L"yt-dlp_x86.exe"
+#endif
 
 enum dvstype {
 	DVS_HALF,
@@ -221,8 +227,6 @@ enum : int {
 	PLAYBACKWND_FITSCREEN,
 	PLAYBACKWND_FITSCREENLARGER,
 };
-
-inline static const std::vector<int> s_CommonVideoHeights = { 0, 240, 360, 480, 720, 1080, 1440, 2160, 2880, 4320 };
 
 struct ShaderC {
 	CString   label;
@@ -409,15 +413,6 @@ public:
 	CWinLircClient();
 };
 
-class CUIceClient : public CRemoteCtrlClient
-{
-protected:
-	virtual void OnCommand(CStringA str);
-
-public:
-	CUIceClient();
-};
-
 
 class CFiltersPrioritySettings {
 public:
@@ -447,6 +442,11 @@ struct fullScreenRes {
 	std::vector<fpsmode> dmFullscreenRes;
 	CString monitorId;
 };
+
+inline constexpr auto g_SpeedSteps         = make_array(1, 5, 10, 20, 25, 50, 100);
+inline constexpr auto g_AutoScaleFactors   = make_array(50, 100, 200);
+inline constexpr auto g_LongPressDelays    = make_array(300, 400, 500);
+inline constexpr auto g_CommonVideoHeights = make_array(4320, 2880, 2160, 1440, 1080, 720, 480, 360, 0);
 
 class CAppSettings
 {
@@ -482,31 +482,28 @@ public:
 
 	// Player
 	int				iMultipleInst;
-	bool			bTrayIcon;
-	union {
-		struct{
-			UINT Enable : 1;
-			UINT FileName : 1;
-			UINT SeekTime : 1;
-		};
-		UINT value;
-	} ShowOSD;
-
-	bool			bHideCDROMsSubMenu;
-	DWORD			dwPriority;
 	int				iTitleBarTextStyle;
 	int				iSeekBarTextStyle;
+
 	bool			bKeepHistory;
+	unsigned		nHistoryEntriesMax;
+	bool			bRememberFilePos;
+	bool			bRememberDVDPos;
+
 	int				iRecentFilesNumber;
 	bool			bRecentFilesMenuEllipsis;
 	bool			bRecentFilesShowUrlTitle;
-	unsigned		nHistoryEntriesMax;
-	bool			bRememberDVDPos;
-	bool			bRememberFilePos;
+
 	bool			bRememberPlaylistItems;
 	bool			bSavePnSZoom;
 	float			dZoomX;
 	float			dZoomY;
+	bool			bTrayIcon;
+	bool			bHideCDROMsSubMenu;
+	DWORD			dwPriority;
+
+	int				iNetworkTimeout;
+	int				iNetworkReceiveTimeout;
 
 	// Formats
 	CMediaFormats	m_Formats;
@@ -521,9 +518,6 @@ public:
 	bool			bWinLirc;
 	CString			strWinLircAddr;
 	CWinLircClient	WinLircClient;
-	bool			bUIce;
-	CString			strUIceAddr;
-	CUIceClient		UIceClient;
 	bool			bGlobalMedia;
 	int				AccelTblColWidths[6];
 
@@ -532,6 +526,9 @@ public:
 	bool			bMouseLeftClickOpenRecent;
 	UINT			nMouseLeftDblClick;
 	bool			bMouseEasyMove;
+	bool			bMouseLeftLongPressSpeed;
+	int				nMouseLeftLongPressSpeedRate;
+	int				nMouseLeftLongPressSpeedDelay;
 	UINT			nMouseRightClick;
 	struct MOUSE_ASSIGNMENT {
 		UINT normal;
@@ -670,8 +667,6 @@ public:
 	bool			VideoFilters[VDEC_COUNT];
 	bool			AudioFilters[ADEC_COUNT];
 	int				iBufferDuration;
-	int				iNetworkTimeout;
-	int				iNetworkReceiveTimeout;
 
 	// Audio Switcher
 	bool			bAudioMixer;
@@ -702,6 +697,8 @@ public:
 	bool			fDisableInternalSubtitles;
 	bool			fAutoReloadExtSubtitles;
 	bool			fUseSybresync;
+	int				iSubtitleDefaultCodePage;
+	bool			bSubtitleAutoDetectCodePage;
 
 	// Subtitles - Rendering
 	bool			fOverridePlacement;
@@ -718,8 +715,8 @@ public:
 	int				nThemeGreen;
 	int				nThemeBlue;
 	bool			bDarkMenu;
-	bool			bDarkMenuBlurBehind;
 	bool			bDarkTitle;
+	bool			bDarkDialogs; // extend the dark theme to Options and the other dialogs (opt-in)
 	COLORREF		clrFaceABGR;
 	COLORREF		clrOutlineABGR;
 
@@ -738,6 +735,14 @@ public:
 	bool			fUseWin7TaskBar;
 
 	// OSD
+	union {
+		struct {
+			UINT Enable : 1;
+			UINT FileName : 1;
+			UINT SeekTime : 1;
+		};
+		UINT value;
+	} ShowOSD;
 	CString			strOSDFont;
 	int				nOSDSize;
 	bool			bOSDFontShadow;
@@ -768,6 +773,7 @@ public:
 	int				nUpdaterDelay;
 	time_t			tUpdaterLastCheck;
 	CStringW		strFFmpegExePath;
+	bool			bFFmpegMerge;
 
 	// MENUS
 	// View
@@ -796,6 +802,7 @@ public:
 	// After Playback
 	bool			fExitAfterPlayback;
 	bool			bCloseFileAfterPlayback;
+	bool			bCloseFileAfterPlaybackAndMinimize;
 	bool			fNextInDirAfterPlayback;
 	bool			fNextInDirAfterPlaybackLooped;
 
@@ -847,24 +854,18 @@ public:
 
 	CString			strLastOpenFilterDir;
 
-	// youtube
-	bool			bYoutubePageParser;
-	struct {
-		int		vfmt;
-		int		res;
-		bool	fps60;
-		bool	hdr;
-		int		afmt;
-	} YoutubeFormat;
-	CStringW		strYoutubeAudioLang;
-	bool			bYoutubeLoadPlaylist;
-	int				iYoutubeTagSelected = 0; // not saved
-	std::map<CString, CString> youtubeSignatureCache;
-
-	bool			bYDLEnable;
-	CStringW		strYDLExePath;
-	int				iYDLMaxHeight;
-	bool			bYDLMaximumQuality;
+	// yt-dlp
+	bool			bYdlEnable;
+	CStringW		strYdlExePath;
+	int				iYdlVcodec;
+	int				iYdlAcodec;
+	int				iYdlMaxHeight;
+	bool			bYdlHighFps;
+	bool			bYdlHDR;
+	bool			bYdlHighBitrate;
+	CStringW		strYdlAudioLang;
+	bool			bYdlLoadPlaylist;
+	bool			bYoutubePlaylistParser;
 
 	CStringW		strAceStreamAddress;
 	CStringW		strTorrServerAddress;

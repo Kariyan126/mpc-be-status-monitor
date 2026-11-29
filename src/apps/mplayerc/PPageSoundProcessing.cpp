@@ -1,5 +1,5 @@
 /*
- * (C) 2017-2024 see Authors.txt
+ * (C) 2017-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -191,6 +191,7 @@ BOOL CPPageSoundProcessing::OnInitDialog()
 	m_chkAudioFilters.SetCheck(s.bAudioFilters);
 	m_cmbFilter1Name.AddString(L"");
 	m_cmbFilter1Name.AddString(L"compand");
+	m_cmbFilter1Name.SetCurSel(0);
 	if (s.strAudioFilter1.GetLength()) {
 		CStringW flt_name;
 		CStringW flt_args;
@@ -267,7 +268,7 @@ BOOL CPPageSoundProcessing::OnApply()
 		CStringW flt_args;
 		m_cmbFilter1Name.GetWindowText(flt_name);
 		m_edtFilter1Args.GetWindowText(flt_args);
-		s.strAudioFilter1.Format("%S=%S", flt_name, flt_args);
+		s.strAudioFilter1.Format("%ls=%ls", flt_name, flt_args);
 	}
 	s.bAudioFiltersNotForStereo = !!m_chkFiltersNotForStereo.GetCheck();
 

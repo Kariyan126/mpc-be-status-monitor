@@ -961,11 +961,6 @@ DWORD CMpegSplitterFile::AddStream(const WORD pid, BYTE pesid, const BYTE ext_id
 
 	const auto& _streamData = m_streamData[s];
 	if (_streamData.codec != stream_codec::NONE) {
-		if (_streamData.codec == stream_codec::AC4) {
-			// skip AC-4 stream
-			m_ignore_pids.push_back(pid);
-			return s;
-		}
 		for (const auto& streamDesc : StreamDesc) {
 			if (streamDesc.codec == _streamData.codec) {
 				stream_type = streamDesc.stream_type;
@@ -1116,7 +1111,7 @@ DWORD CMpegSplitterFile::AddStream(const WORD pid, BYTE pesid, const BYTE ext_id
 			ByteRead(buffer.data(), len);
 			AV1Parser::AV1SequenceParameters seq_params;
 			std::vector<uint8_t> obu_sequence_header;
-			if (AV1Parser::ParseOBU(buffer.data(), buffer.size(), seq_params, obu_sequence_header, true)) {
+			if (AV1Parser::ParseOBU(buffer.data(), buffer.size(), seq_params, obu_sequence_header)) {
 				s.mt.SetTemporalCompression(TRUE);
 				s.mt.SetVariableSize();
 				s.mt.majortype = MEDIATYPE_Video;
@@ -1264,10 +1259,13 @@ DWORD CMpegSplitterFile::AddStream(const WORD pid, BYTE pesid, const BYTE ext_id
 					if (Read(h, len, &s.mt)) {
 						m_ac4Valid[s].Handle(h);
 						if (m_ac4Valid[s].IsValid()) {
-							// type = stream_type::audio;
-							// skip AC-4 stream
-							m_ignore_pids.push_back(pid);
-							return s;
+							if (h.objectCoding) {
+								DLog(L"CMpegSplitterFile::AddStream() : AC4 stream (pid %hu) with object coding is not supported in the decoder, ignore it.", pid);
+								m_ignore_pids.push_back(pid);
+								return s;
+							} else {
+								type = stream_type::audio;
+							}
 						}
 					}
 				}
@@ -1954,7 +1952,7 @@ static void Descriptor_56(CGolombBuffer& gb, int descriptor_length, LPSTR ISO_63
 	if (!tlxPages.empty()) {
 		DLog(L"ReadPMT() : found %Iu teletext pages", tlxPages.size());
 		for (auto& tlxPage : tlxPages) {
-			DLog(L"    => 0x%03x - '%S', %s", tlxPage.page, tlxPage.iso_639_codes, tlxPage.bSubtitle ? L"subtitle" : L"teletext");
+			DLog(L"    => 0x%03x - '%hs', %s", tlxPage.page, tlxPage.iso_639_codes, tlxPage.bSubtitle ? L"subtitle" : L"teletext");
 		}
 	}
 #endif

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -57,9 +57,6 @@ const AMOVIESETUP_MEDIATYPE sudPinTypesIn[] = {
 	// Extended video types of DVD Navigator filter
 	{&MEDIATYPE_Video,              &MEDIASUBTYPE_MPEG2_VIDEO},
 	{&MEDIATYPE_MPEG2_PES,          &MEDIASUBTYPE_MPEG2_VIDEO},
-	// Video CD?
-	//{&MEDIATYPE_Video,              &MEDIASUBTYPE_MPEG1Packet},
-	//{&MEDIATYPE_Video,              &MEDIASUBTYPE_MPEG1Payload},
 };
 
 const AMOVIESETUP_MEDIATYPE sudPinTypesOut[] = {
@@ -460,13 +457,13 @@ HRESULT CMpeg2DecFilter::NewSegment(REFERENCE_TIME tStart, REFERENCE_TIME tStop,
 	return __super::NewSegment(tStart, tStop, dRate);
 }
 
-static VIDEO_OUTPUT_FORMATS DefaultFormats[] = {
-	{&MEDIASUBTYPE_NV12, FCC('NV12'), 12, 1},
-	{&MEDIASUBTYPE_YV12, FCC('YV12'), 12, 1},
-	{&MEDIASUBTYPE_YUY2, FCC('YUY2'), 16, 2},
+static VFormatDesc DefaultFormats[] = {
+	VFormat_NV12,
+	VFormat_YV12,
+	VFormat_YUY2,
 };
 
-void CMpeg2DecFilter::GetOutputFormats(int& nNumber, VIDEO_OUTPUT_FORMATS** ppFormats)
+void CMpeg2DecFilter::GetOutputFormats(int& nNumber, VFormatDesc** ppFormats)
 {
 	nNumber    = std::size(DefaultFormats);
 	*ppFormats = DefaultFormats;
@@ -796,27 +793,28 @@ HRESULT CMpeg2DecFilter::DeliverToRenderer()
 	BYTE** buf = &m_fb.buf[0];
 
 	if (m_pSubpicInput->HasAnythingToRender(m_fb.rtStart)) {
-		CopyPlane(m_fb.h,   m_fb.buf[3], m_fb.pitch,   m_fb.buf[0], m_fb.pitch);
-		CopyPlane(m_fb.h/2, m_fb.buf[4], m_fb.pitch/2, m_fb.buf[1], m_fb.pitch/2);
-		CopyPlane(m_fb.h/2, m_fb.buf[5], m_fb.pitch/2, m_fb.buf[2], m_fb.pitch/2);
+		CopyPlane(m_fb.h,   m_fb.buf2[0], m_fb.pitch,   m_fb.buf[0], m_fb.pitch);
+		CopyPlane(m_fb.h/2, m_fb.buf2[1], m_fb.pitch/2, m_fb.buf[1], m_fb.pitch/2);
+		CopyPlane(m_fb.h/2, m_fb.buf2[2], m_fb.pitch/2, m_fb.buf[2], m_fb.pitch/2);
 
-		buf = &m_fb.buf[3];
+		buf = &m_fb.buf2[0];
 
 		m_pSubpicInput->RenderSubpics(m_fb.rtStart, buf, m_fb.pitch, m_fb.h);
 	}
 
-	BITMAPINFOHEADER bihOut;
-	ExtractBIH(&m_pOutput->CurrentMediaType(), &bihOut);
+	auto pBihOut = GetBitmapInfoHeader(&m_pOutput->CurrentMediaType());
 
-	if (bihOut.biCompression == FCC('NV12')) {
-		CopyI420toNV12(m_fb.w, m_fb.h, pDataOut, bihOut.biWidth, buf, m_fb.pitch);
-	}
-	else if (bihOut.biCompression == FCC('YV12')) {
-		CopyI420toYV12(m_fb.h, pDataOut, bihOut.biWidth, buf, m_fb.pitch);
-	}
-	else if(bihOut.biCompression == FCC('YUY2')) {
-		bool interlaced = !(m_fb.flags & PIC_FLAG_PROGRESSIVE_FRAME);
-		ConvertI420toYUY2(m_fb.h, pDataOut, bihOut.biWidth, buf, m_fb.pitch, interlaced);
+	switch (pBihOut->biCompression) {
+	case FCC('NV12'):
+		CopyYUV420PtoNV12(m_fb.w, m_fb.h, pDataOut, pBihOut->biWidth, buf, m_fb.pitch);
+		break;
+	case FCC('YV12'):
+		CopyYUV420PSwapUV(m_fb.h, pDataOut, pBihOut->biWidth, buf, m_fb.pitch);
+		break;
+	case FCC('YUY2'):
+		const bool interlaced = !(m_fb.flags & PIC_FLAG_PROGRESSIVE_FRAME);
+		ConvertYUV420PtoYUY2(m_fb.h, pDataOut, pBihOut->biWidth * 2, buf, m_fb.pitch, interlaced);
+		break;
 	}
 
 	if (CMpeg2DecInputPin* pPin = dynamic_cast<CMpeg2DecInputPin*>(m_pInput)) {
@@ -868,7 +866,8 @@ HRESULT CMpeg2DecFilter::CheckConnect(PIN_DIRECTION dir, IPin* pPin)
 					&& (clsid != CLSID_VSFilter_autoloading || ver < 0x0234) // dvobsub auto
 					&& clsid != CLSID_madVR
 					&& clsid != CLSID_DXR // Haali's video renderer
-					&& clsid != CLSID_MPCVR) {
+					&& clsid != CLSID_MPCVR
+					&& clsid != CLSID_FrankyRenderer) {
 				return E_FAIL;
 			}
 		}
@@ -987,7 +986,7 @@ bool CMpeg2DecFilter::IsNeedDeliverToRenderer() const
 bool CMpeg2DecFilter::IsInterlaced() const
 {
 	if (m_dec && m_fInterlaced
-			&& !(m_dec->m_info.m_sequence->flags & SEQ_FLAG_PROGRESSIVE_SEQUENCE || m_fFilm)) {
+			&& !((m_dec->m_info.m_sequence && m_dec->m_info.m_sequence->flags & SEQ_FLAG_PROGRESSIVE_SEQUENCE) || m_fFilm)) {
 		return true;
 	}
 
@@ -1384,9 +1383,6 @@ HRESULT CSubpicInputPin::CheckMediaType(const CMediaType* mtIn)
 {
 	return (// Base subpicture type of DVD Navigator filter
 			mtIn->majortype == MEDIATYPE_DVD_ENCRYPTED_PACK && mtIn->subtype == MEDIASUBTYPE_DVD_SUBPICTURE)
-			// Video CD?
-			|| (mtIn->majortype == MEDIATYPE_Video
-				&& (mtIn->subtype == MEDIASUBTYPE_CVD_SUBPICTURE || mtIn->subtype == MEDIASUBTYPE_SVCD_SUBPICTURE))
 		   ? S_OK
 		   : VFW_E_TYPE_NOT_ACCEPTED;
 }
@@ -1404,8 +1400,8 @@ bool CSubpicInputPin::HasAnythingToRender(REFERENCE_TIME rt)
 
 	CAutoLock cAutoLock(&m_csReceive);
 
-	for (const auto& sp : m_sps) {
-		if (sp->m_rtStart <= rt && rt < sp->m_rtStop && (/*sp->m_psphli ||*/ sp->m_fForced || m_spon)) {
+	for (const auto& sp : m_dvdspus) {
+		if (sp->m_rtStart <= rt && rt < sp->m_rtStop && (sp->m_fForced || m_spon)) {
 			return true;
 		}
 	}
@@ -1418,18 +1414,21 @@ void CSubpicInputPin::RenderSubpics(REFERENCE_TIME rt, BYTE** yuv, int w, int h)
 	CAutoLock cAutoLock(&m_csReceive);
 
 	// remove no longer needed things first
-	for (auto it = m_sps.begin(); it != m_sps.end();) {
+	for (auto it = m_dvdspus.begin(); it != m_dvdspus.end();) {
 		if ((*it)->m_rtStop <= rt) {
-			it = m_sps.erase(it);
+			it = m_dvdspus.erase(it);
 		} else {
 			++it;
 		}
 	}
 
-	for (const auto& sp : m_sps) {
+	for (const auto& sp : m_dvdspus) {
 		if (sp->m_rtStart <= rt && rt < sp->m_rtStop
-				&& (m_spon || (sp->m_fForced && ((static_cast<CMpeg2DecFilter*>(m_pFilter))->IsForcedSubtitlesEnabled()) || sp->m_psphli))) {
-			sp->Render(rt, yuv, w, h, m_sppal, m_fsppal);
+				&& (m_spon || (sp->m_fForced && (static_cast<CMpeg2DecFilter*>(m_pFilter))->IsForcedSubtitlesEnabled()))) {
+
+			const AM_PROPERTY_SPHLI* psphli = (m_sphli && sp->m_rtStart <= PTS2RT(m_sphli->StartPTM) && PTS2RT(m_sphli->StartPTM) < sp->m_rtStop) ? m_sphli.get() : nullptr;
+
+			sp->Render(rt, yuv, w, h, m_sppal, m_fsppal, psphli);
 		}
 	}
 }
@@ -1458,28 +1457,18 @@ HRESULT CSubpicInputPin::Transform(IMediaSample* pSample)
 		return S_FALSE;
 	}
 
-	if (m_mt.subtype == MEDIASUBTYPE_SVCD_SUBPICTURE) {
-		pDataIn += 4;
-		len -= 4;
-	}
-
-	if (len <= 0) {
-		return S_FALSE;
-	}
-
 	CAutoLock cAutoLock(&m_csReceive);
 
 	REFERENCE_TIME rtStart = 0, rtStop = 0;
 	hr = pSample->GetTime(&rtStart, &rtStop);
 
 	if (FAILED(hr)) {
-		if (m_sps.size()) {
-			auto& sp = m_sps.back();
-			sp->resize(sp->size() + len);
-			memcpy(sp->data() + sp->size() - len, pDataIn, len);
+		if (m_dvdspus.size()) {
+			auto& sp = m_dvdspus.back();
+			sp->m_data.insert(sp->m_data.end(), pDataIn, pDataIn + len);
 		}
 	} else {
-		for (auto it = m_sps.rbegin(); it != m_sps.rend(); ++it) {
+		for (auto it = m_dvdspus.rbegin(); it != m_dvdspus.rend(); ++it) {
 			auto& sp = *it;
 			if (sp->m_rtStop == _I64_MAX) {
 				sp->m_rtStop = rtStart;
@@ -1487,33 +1476,18 @@ HRESULT CSubpicInputPin::Transform(IMediaSample* pSample)
 			}
 		}
 
-		std::unique_ptr<spu> p;
-
-		if (m_mt.subtype == MEDIASUBTYPE_DVD_SUBPICTURE) {
-			p.reset(DNew dvdspu());
-		} else if (m_mt.subtype == MEDIASUBTYPE_CVD_SUBPICTURE) {
-			p.reset(DNew cvdspu());
-		} else if (m_mt.subtype == MEDIASUBTYPE_SVCD_SUBPICTURE) {
-			p.reset(DNew svcdspu());
-		} else {
-			return E_FAIL;
-		}
+		auto p = std::make_unique<dvdspu>();
 
 		p->m_rtStart = rtStart;
 		p->m_rtStop = _I64_MAX;
 
-		p->resize(len);
-		memcpy(p->data(), pDataIn, len);
+		p->m_data.assign(pDataIn, pDataIn + len);
 
-		if (m_sphli && p->m_rtStart == PTS2RT(m_sphli->StartPTM)) {
-			p->m_psphli = std::move(m_sphli);
-		}
-
-		m_sps.emplace_back(std::move(p));
+		m_dvdspus.emplace_back(std::move(p));
 	}
 
-	if (m_sps.size()) {
-		m_sps.back()->Parse();
+	if (m_dvdspus.size()) {
+		m_dvdspus.back()->Parse();
 	}
 
 	return S_FALSE;
@@ -1522,7 +1496,7 @@ HRESULT CSubpicInputPin::Transform(IMediaSample* pSample)
 STDMETHODIMP CSubpicInputPin::EndFlush()
 {
 	CAutoLock cAutoLock(&m_csReceive);
-	m_sps.clear();
+	m_dvdspus.clear();
 	return S_OK;
 }
 
@@ -1563,29 +1537,16 @@ STDMETHODIMP CSubpicInputPin::Set(REFGUID PropSet, ULONG Id, LPVOID pInstanceDat
 			AM_PROPERTY_SPHLI* pSPHLI = (AM_PROPERTY_SPHLI*)pPropertyData;
 
 			if (pSPHLI->HLISS) {
-				for (const auto& sp : m_sps) {
-					if (sp->m_rtStart <= PTS2RT(pSPHLI->StartPTM) && PTS2RT(pSPHLI->StartPTM) < sp->m_rtStop
-							&& !IsSPHLIEqual(pSPHLI, sp->m_psphli.get())) {
-						bRefresh = true;
-						sp->m_psphli.reset(DNew AM_PROPERTY_SPHLI(*pSPHLI));
-					}
-				}
-
-				if (!bRefresh && !IsSPHLIEqual(pSPHLI, m_sphli.get())) {
-					// save it for later, a subpic might be late for this hli
+				if (!m_sphli || !IsSPHLIEqual(pSPHLI, m_sphli.get())) {
+					bRefresh = true;
 					m_sphli.reset(DNew AM_PROPERTY_SPHLI(*pSPHLI));
-				}
 
-				if (bRefresh) {
 					DLog(L"DVD HLI Event: %20I64d -> %20I64d, (%u,%u) - (%u,%u)",
-							PTS2RT(pSPHLI->StartPTM), PTS2RT(pSPHLI->EndPTM),
-							pSPHLI->StartX, pSPHLI->StartY, pSPHLI->StopX, pSPHLI->StopY);
+						 PTS2RT(pSPHLI->StartPTM), PTS2RT(pSPHLI->EndPTM),
+						 pSPHLI->StartX, pSPHLI->StartY, pSPHLI->StopX, pSPHLI->StopY);
 				}
 			} else {
 				m_sphli.reset();
-				for (const auto& sp : m_sps) {
-					sp->m_psphli.reset();
-				}
 			}
 		}
 		break;
@@ -1594,6 +1555,8 @@ STDMETHODIMP CSubpicInputPin::Set(REFGUID PropSet, ULONG Id, LPVOID pInstanceDat
 
 			AM_PROPERTY_COMPOSIT_ON* pCompositOn = (AM_PROPERTY_COMPOSIT_ON*)pPropertyData;
 			m_spon = *pCompositOn;
+
+			DLog(L"DVD Composit Event");
 		}
 		break;
 		default:
@@ -1626,104 +1589,18 @@ STDMETHODIMP CSubpicInputPin::QuerySupported(REFGUID PropSet, ULONG Id, ULONG* p
 	return S_OK;
 }
 
-// CSubpicInputPin::spu
-
-static __inline BYTE GetNibble(const BYTE* p, uint32_t* offset, const int& nField, int& fAligned)
-{
-	BYTE ret = (p[offset[nField]] >> (fAligned << 2)) & 0x0f;
-	offset[nField] += 1 - fAligned;
-	fAligned = !fAligned;
-	return ret;
-}
-
-static __inline BYTE GetHalfNibble(const BYTE* p, uint32_t* offset, const int& nField, int& n)
-{
-	BYTE ret = (p[offset[nField]] >> (n << 1)) & 0x03;
-	if (!n) {
-		offset[nField]++;
-	}
-	n = (n - 1 + 4) & 3;
-	return ret;
-}
-
-static __inline void DrawPixel(BYTE** yuv, CPoint pt, int pitch, AM_DVD_YUV& c)
-{
-	if (c.Reserved == 0) {
-		return;
-	}
-
-	BYTE* p = &yuv[0][pt.y * pitch + pt.x];
-	//*p = (*p*(15-contrast) + sppal[color].Y*contrast)>>4;
-	*p -= (*p - c.Y) * c.Reserved >> 4;
-
-	if (pt.y&1) {
-		return;    // since U/V is half res there is no need to overwrite the same line again
-	}
-
-	pt.x = (pt.x + 1) / 2;
-	pt.y = (pt.y /*+ 1*/) / 2; // only paint the upper field always, don't round it
-	pitch /= 2;
-
-	// U/V is exchanged? wierd but looks true when comparing the outputted colors from other decoders
-
-	p = &yuv[1][pt.y * pitch + pt.x];
-	//*p = (BYTE)(((((int)*p-0x80)*(15-contrast) + ((int)sppal[color].V-0x80)*contrast) >> 4) + 0x80);
-	*p -= (*p - c.V) * c.Reserved >> 4;
-
-	p = &yuv[2][pt.y * pitch + pt.x];
-	//*p = (BYTE)(((((int)*p-0x80)*(15-contrast) + ((int)sppal[color].U-0x80)*contrast) >> 4) + 0x80);
-	*p -= (*p - c.U) * c.Reserved >> 4;
-
-	// Neighter of the blending formulas are accurate (">>4" should be "/15").
-	// Even though the second one is a bit worse, since we are scaling the difference only,
-	// the error is still not noticable.
-}
-
-static __inline void DrawPixels(BYTE** yuv, int pitch, CPoint pt, int len, AM_DVD_YUV& c, CRect& rc)
-{
-	if (pt.y < rc.top || pt.y >= rc.bottom) {
-		return;
-	}
-	if (pt.x < rc.left) {
-		len -= rc.left - pt.x;
-		pt.x = rc.left;
-	}
-	if (pt.x + len > rc.right) {
-		len = rc.right - pt.x;
-	}
-	if (len <= 0 || pt.x >= rc.right) {
-		return;
-	}
-
-	if (c.Reserved == 0) {
-		if (rc.IsRectEmpty()) {
-			return;
-		}
-
-		if (pt.y < rc.top || pt.y >= rc.bottom
-				|| pt.x + len < rc.left || pt.x >= rc.right) {
-			return;
-		}
-	}
-
-	while (len-- > 0) {
-		DrawPixel(yuv, pt, pitch, c);
-		pt.x++;
-	}
-}
-
 // CSubpicInputPin::dvdspu
 
 bool CSubpicInputPin::dvdspu::Parse()
 {
 	m_offsets.clear();
 
-	BYTE* p = data();
+	auto p = m_data.data();
 
 	WORD packetsize = (p[0] << 8) | p[1];
 	WORD datasize = (p[2] << 8) | p[3];
 
-	if (packetsize > size() || datasize > packetsize) {
+	if (packetsize > m_data.size() || datasize > packetsize) {
 		return false;
 	}
 
@@ -1839,29 +1716,94 @@ bool CSubpicInputPin::dvdspu::Parse()
 	return true;
 }
 
-void CSubpicInputPin::dvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h, AM_DVD_YUV* sppal, bool fsppal)
+static BYTE GetNibble(const BYTE* p, uint32_t* offset, const int& nField, int& fAligned)
 {
-	BYTE* p = data();
+	BYTE ret = (p[offset[nField]] >> (fAligned << 2)) & 0x0f;
+	offset[nField] += 1 - fAligned;
+	fAligned = !fAligned;
+	return ret;
+}
+
+static void DrawPixel(BYTE** yuv, CPoint pt, int pitch, AM_DVD_YUV c)
+{
+	if (c.Reserved == 0) {
+		return;
+	}
+	int contrast = c.Reserved;
+
+	BYTE* p = &yuv[0][pt.y * pitch + pt.x];
+	//*p = (*p*(15-contrast) + c.Y*contrast)>>4;
+	*p -= (*p - c.Y) * contrast >> 4;
+
+	if (pt.y & 1) {
+		return;    // since U/V is half res there is no need to overwrite the same line again
+	}
+
+	pt.x = (pt.x + 1) / 2;
+	pt.y = (pt.y /*+ 1*/) / 2; // only paint the upper field always, don't round it
+	pitch /= 2;
+
+	// U/V is exchanged? wierd but looks true when comparing the outputted colors from other decoders
+
+	p = &yuv[1][pt.y * pitch + pt.x];
+	//*p = (BYTE)(((((int)*p-0x80)*(15-contrast) + ((int)c.V-0x80)*contrast) >> 4) + 0x80);
+	*p -= (*p - c.V) * contrast >> 4;
+
+	p = &yuv[2][pt.y * pitch + pt.x];
+	//*p = (BYTE)(((((int)*p-0x80)*(15-contrast) + ((int)c.U-0x80)*contrast) >> 4) + 0x80);
+	*p -= (*p - c.U) * contrast >> 4;
+
+	// Neighter of the blending formulas are accurate (">>4" should be "/15").
+	// Even though the second one is a bit worse, since we are scaling the difference only,
+	// the error is still not noticable.
+}
+
+template<typename Func>
+static void DrawPixels(BYTE** yuv, int pitch, CPoint pt, int len, const CRect& rc, uint32_t code, const Func& ColorFunc)
+{
+	if (pt.y < rc.top || pt.y >= rc.bottom) {
+		return;
+	}
+	if (pt.x < rc.left) {
+		len -= rc.left - pt.x;
+		pt.x = rc.left;
+	}
+	if (pt.x + len > rc.right) {
+		len = rc.right - pt.x;
+	}
+	if (len <= 0 || pt.x >= rc.right) {
+		return;
+	}
+
+	while (len-- > 0) {
+		DrawPixel(yuv, pt, pitch, ColorFunc(pt, code));
+		pt.x++;
+	}
+}
+
+void CSubpicInputPin::dvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h, AM_DVD_YUV* sppal, bool fsppal, const AM_PROPERTY_SPHLI* psphli)
+{
+	auto getSphli = [&]() -> const AM_PROPERTY_SPHLI& {
+		if (m_offsets.size() > 1) {
+			for (const auto& o : m_offsets) {
+				if (rt >= o.rt) {
+					return o.sphli;
+				}
+			}
+		}
+
+		return m_sphli;
+	};
+
+	auto p = m_data.data();
 	uint32_t offset[2] = {m_offset[0], m_offset[1]};
 
-	AM_PROPERTY_SPHLI sphli = m_sphli;
+	auto& sphli = getSphli();
 	CPoint pt(sphli.StartX, sphli.StartY);
 	CRect rc(pt, CPoint(sphli.StopX, sphli.StopY));
 
 	CRect rcclip(0, 0, w, h);
 	rcclip &= rc;
-
-	if (m_psphli) {
-		rcclip &= CRect(m_psphli->StartX, m_psphli->StartY, m_psphli->StopX, m_psphli->StopY);
-		sphli = *m_psphli;
-	} else if (m_offsets.size() > 1) {
-		for (const auto& o : m_offsets) {
-			if (rt >= o.rt) {
-				sphli = o.sphli;
-				break;
-			}
-		}
-	}
 
 	AM_DVD_YUV pal[4];
 	pal[0] = sppal[fsppal ? sphli.ColCon.backcol : 0];
@@ -1873,6 +1815,22 @@ void CSubpicInputPin::dvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h
 	pal[3] = sppal[fsppal ? sphli.ColCon.emph2col : 3];
 	pal[3].Reserved = sphli.ColCon.emph2con;
 
+	CRect rcSphli;
+	AM_DVD_YUV palSphli[4]{};
+	if (psphli) {
+		rcSphli = rcclip;
+		rcSphli &= CRect(psphli->StartX, psphli->StartY, psphli->StopX, psphli->StopY);
+
+		palSphli[0] = sppal[fsppal ? psphli->ColCon.backcol : 0];
+		palSphli[0].Reserved = psphli->ColCon.backcon;
+		palSphli[1] = sppal[fsppal ? psphli->ColCon.patcol : 1];
+		palSphli[1].Reserved = psphli->ColCon.patcon;
+		palSphli[2] = sppal[fsppal ? psphli->ColCon.emph1col : 2];
+		palSphli[2].Reserved = psphli->ColCon.emph1con;
+		palSphli[3] = sppal[fsppal ? psphli->ColCon.emph2col : 3];
+		palSphli[3].Reserved = psphli->ColCon.emph2con;
+	}
+
 	int nField = 0;
 	int fAligned = 1;
 
@@ -1882,6 +1840,13 @@ void CSubpicInputPin::dvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h
 		end[1] = offset[0];
 	}
 
+	auto ColorFunc = [&](CPoint pt, uint32_t code) {
+		if (psphli && rcSphli.PtInRect(pt)) {
+			return palSphli[code];
+		}
+		return pal[code];
+	};
+
 	while ((nField == 0 && offset[0] < end[0]) || (nField == 1 && offset[1] < end[1])) {
 		uint32_t code;
 
@@ -1889,227 +1854,17 @@ void CSubpicInputPin::dvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h
 				|| (code = (code << 4) | GetNibble(p, offset, nField, fAligned)) >= 0x10
 				|| (code = (code << 4) | GetNibble(p, offset, nField, fAligned)) >= 0x40
 				|| (code = (code << 4) | GetNibble(p, offset, nField, fAligned)) >= 0x100) {
-			DrawPixels(yuv, w, pt, code >> 2, pal[code&3], rcclip);
-			if ((pt.x += code >> 2) < rc.right) {
+			auto len = code >> 2;
+			DrawPixels(yuv, w, pt, len, rcclip, code & 3, ColorFunc);
+			if ((pt.x += len) < rc.right) {
 				continue;
 			}
 		}
 
-		DrawPixels(yuv, w, pt, rc.right - pt.x, pal[code&3], rcclip);
+		DrawPixels(yuv, w, pt, rc.right - pt.x, rcclip, code & 3, ColorFunc);
 
 		if (!fAligned) {
 			GetNibble(p, offset, nField, fAligned);    // align to byte
-		}
-
-		pt.x = rc.left;
-		pt.y++;
-		nField = 1 - nField;
-	}
-}
-
-// CSubpicInputPin::cvdspu
-
-bool CSubpicInputPin::cvdspu::Parse()
-{
-	BYTE* p = data();
-
-	WORD packetsize = (p[0] << 8) | p[1];
-	WORD datasize = (p[2] << 8) | p[3];
-
-	if (packetsize > size() || datasize > packetsize) {
-		return false;
-	}
-
-	p = data() + datasize;
-
-	for (int i = datasize, j = packetsize-4; i <= j; i += 4, p += 4) {
-		switch (p[0]) {
-			case 0x0c:
-				break;
-			case 0x04:
-				m_rtStop = m_rtStart + 10000i64 * ((p[1] << 16) | (p[2] << 8) | p[3]) / 90;
-				break;
-			case 0x17:
-				m_sphli.StartX = ((p[1] & 0x0f) << 6) + (p[2] >> 2);
-				m_sphli.StartY = ((p[2] & 0x03) << 8) + p[3];
-				break;
-			case 0x1f:
-				m_sphli.StopX = ((p[1] & 0x0f) << 6) + (p[2] >> 2);
-				m_sphli.StopY = ((p[2] & 0x03) << 8) + p[3];
-				break;
-			case 0x24:
-			case 0x25:
-			case 0x26:
-			case 0x27:
-				m_sppal[0][p[0] - 0x24].Y = p[1];
-				m_sppal[0][p[0] - 0x24].U = p[2];
-				m_sppal[0][p[0] - 0x24].V = p[3];
-				break;
-			case 0x2c:
-			case 0x2d:
-			case 0x2e:
-			case 0x2f:
-				m_sppal[1][p[0] - 0x2c].Y = p[1];
-				m_sppal[1][p[0] - 0x2c].U = p[2];
-				m_sppal[1][p[0] - 0x2c].V = p[3];
-				break;
-			case 0x37:
-				m_sppal[0][3].Reserved = p[2] >> 4;
-				m_sppal[0][2].Reserved = p[2] & 0xf;
-				m_sppal[0][1].Reserved = p[3] >> 4;
-				m_sppal[0][0].Reserved = p[3] & 0xf;
-				break;
-			case 0x3f:
-				m_sppal[1][3].Reserved = p[2] >> 4;
-				m_sppal[1][2].Reserved = p[2] & 0xf;
-				m_sppal[1][1].Reserved = p[3] >> 4;
-				m_sppal[1][0].Reserved = p[3] & 0xf;
-				break;
-			case 0x47:
-				m_offset[0] = (p[2] << 8) | p[3];
-				break;
-			case 0x4f:
-				m_offset[1] = (p[2] << 8) | p[3];
-				break;
-			default:
-				break;
-		}
-	}
-
-	return true;
-}
-
-void CSubpicInputPin::cvdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h, AM_DVD_YUV* sppal, bool fsppal)
-{
-	BYTE* p = data();
-	uint32_t offset[2] = {m_offset[0], m_offset[1]};
-
-	CRect rcclip(0, 0, w, h);
-
-	/* FIXME: startx/y looks to be wrong in the sample I tested
-	CPoint pt(m_sphli.StartX, m_sphli.StartY);
-	CRect rc(pt, CPoint(m_sphli.StopX, m_sphli.StopY));
-	*/
-
-	CSize size(m_sphli.StopX - m_sphli.StartX, m_sphli.StopY - m_sphli.StartY);
-	CPoint pt((rcclip.Width() - size.cx) / 2, (rcclip.Height() * 3 - size.cy * 1) / 4);
-	CRect rc(pt, size);
-
-	int nField = 0;
-	int fAligned = 1;
-
-	const uint32_t end[2] = {offset[1], (p[2] << 8) | p[3]};
-
-	while ((nField == 0 && offset[0] < end[0]) || (nField == 1 && offset[1] < end[1])) {
-		BYTE code = GetNibble(p, offset, nField, fAligned);
-
-		if (code >= 0x4) {
-			DrawPixels(yuv, w, pt, code >> 2, m_sppal[0][code & 3], rcclip);
-			pt.x += code >> 2;
-			continue;
-		}
-
-		code = GetNibble(p, offset, nField, fAligned);
-		DrawPixels(yuv, w, pt, rc.right - pt.x, m_sppal[0][code & 3], rcclip);
-
-		if (!fAligned) {
-			GetNibble(p, offset, nField, fAligned);    // align to byte
-		}
-
-		pt.x = rc.left;
-		pt.y++;
-		nField = 1 - nField;
-	}
-}
-
-// CSubpicInputPin::svcdspu
-
-bool CSubpicInputPin::svcdspu::Parse()
-{
-	BYTE* p = data();
-	const BYTE* p0 = p;
-
-	if (size() < 2) {
-		return false;
-	}
-
-	WORD packetsize = (p[0] << 8) | p[1];
-	p += 2;
-
-	if (packetsize > size()) {
-		return false;
-	}
-
-	bool duration = !!(*p++ & 0x04);
-
-	p++; // unknown
-
-	if (duration) {
-		m_rtStop = m_rtStart + 10000i64 * ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) / 90;
-		p += 4;
-	}
-
-	m_sphli.StartX = m_sphli.StopX = (p[0] << 8) | p[1];
-	p += 2;
-	m_sphli.StartY = m_sphli.StopY = (p[0] << 8) | p[1];
-	p += 2;
-	m_sphli.StopX += (p[0] << 8) | p[1];
-	p += 2;
-	m_sphli.StopY += (p[0] << 8) | p[1];
-	p += 2;
-
-	for (int i = 0; i < 4; i++) {
-		m_sppal[i].Y = *p++;
-		m_sppal[i].U = *p++;
-		m_sppal[i].V = *p++;
-		m_sppal[i].Reserved = *p++ >> 4;
-	}
-
-	if (*p++&0xc0) {
-		p += 4;    // duration of the shift operation should be here, but it is untested
-	}
-
-	m_offset[1] = (p[0] << 8) | p[1];
-	p += 2;
-
-	m_offset[0] = p - p0;
-	m_offset[1] += m_offset[0];
-
-	return true;
-}
-
-void CSubpicInputPin::svcdspu::Render(REFERENCE_TIME rt, BYTE** yuv, int w, int h, AM_DVD_YUV* sppal, bool fsppal)
-{
-	BYTE* p = data();
-	uint32_t offset[2] = {m_offset[0], m_offset[1]};
-
-	CRect rcclip(0, 0, w, h);
-
-	/* FIXME: startx/y looks to be wrong in the sample I tested (yes, this one too!)
-	CPoint pt(m_sphli.StartX, m_sphli.StartY);
-	CRect rc(pt, CPoint(m_sphli.StopX, m_sphli.StopY));
-	*/
-
-	CSize size(m_sphli.StopX - m_sphli.StartX, m_sphli.StopY - m_sphli.StartY);
-	CPoint pt((rcclip.Width() - size.cx) / 2, (rcclip.Height() * 3 - size.cy * 1) / 4);
-	CRect rc(pt, size);
-
-	int nField = 0;
-	int n = 3;
-
-	const uint32_t end[2] = {offset[1], (p[2] << 8) | p[3]};
-
-	while ((nField == 0 && offset[0] < end[0]) || (nField == 1 && offset[1] < end[1])) {
-		BYTE code = GetHalfNibble(p, offset, nField, n);
-		BYTE repeat = 1 + (code == 0 ? GetHalfNibble(p, offset, nField, n) : 0);
-
-		DrawPixels(yuv, w, pt, repeat, m_sppal[code & 3], rcclip);
-		if ((pt.x += repeat) < rc.right) {
-			continue;
-		}
-
-		while (n != 3) {
-			GetHalfNibble(p, offset, nField, n);    // align to byte
 		}
 
 		pt.x = rc.left;

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -49,9 +49,11 @@ int g_cTemplates = std::size(g_Templates);
 
 STDAPI DllRegisterServer()
 {
-	const std::list<CString> chkbytes = {
+	const std::vector<LPCWSTR> chkbytes = {
 		L"0,2,FFE0,FFE0",
 		L"0,10,FFFFFF00000080808080,49443300000000000000",
+		L"0,2,,AC40",
+		L"0,2,,AC41",
 	};
 
 	RegisterSourceFilter(CLSID_AsyncReader, MEDIASUBTYPE_MPEG1Audio, chkbytes, nullptr);
@@ -131,8 +133,8 @@ HRESULT CMpaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 	m_rtNewStart = m_rtCurrent = 0;
 	m_rtNewStop = m_rtStop = m_rtDuration = m_pFile->IsStreaming() ? 0 : m_pFile->GetDuration();
 
-	SetID3TagProperties(this, m_pFile->m_pID3Tag);
-	SetAPETagProperties(this, m_pFile->m_pAPETag);
+	SetID3TagProperties(this, m_pFile->m_pID3Tag.get());
+	SetAPETagProperties(this, m_pFile->m_pAPETag.get());
 
 	return m_pOutputs.size() > 0 ? S_OK : E_FAIL;
 }

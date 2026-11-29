@@ -1,5 +1,5 @@
 /*
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -91,6 +91,7 @@ private:
 	AVCodecParserContext*					m_pParser  = nullptr;
 	AVFrame*								m_pFrame   = nullptr;
 	AVFrame*								m_pHWFrame = nullptr;
+	AVPacket*								m_pPacket = nullptr;
 	enum AVCodecID							m_CodecId;
 	REFERENCE_TIME							m_rtAvrTimePerFrame = 0;
 	bool									m_bCalculateStopTime = false;
@@ -124,7 +125,7 @@ private:
 	CComPtr<ID3D11Texture2D>				m_pStagingD3D11Texture2D;
 
 	// === common variables
-	std::vector<VIDEO_OUTPUT_FORMATS>		m_VideoOutputFormats;
+	std::vector<VFormatDesc>				m_VideoOutputFormats;
 	std::unique_ptr<CDXVA2Decoder>			m_pDXVADecoder;
 	GUID									m_DXVADecoderGUID = GUID_NULL;
 	D3DFORMAT								m_DXVASurfaceFormat = D3DFMT_UNKNOWN;
@@ -156,11 +157,13 @@ private:
 
 	CMediaType								m_pCurrentMediaType;
 	DXVA2_ExtendedFormat					m_inputDxvaExtFormat = {};
+	DWORD									m_outputFourcc = 0;
+	int										m_outputWidth  = 0;
 
 	BOOL									m_bDecodingStart = FALSE;
 	BOOL									m_bDecoderAcceptFormat = FALSE;
 
-	bool									m_bHighBitdepth = false;
+	AVPixelFormat							m_swPixFormat;
 
 	std::unique_ptr<CMSDKDecoder>			m_pMSDKDecoder;
 	int										m_iMvcOutputMode = MVC_OUTPUT_Auto;
@@ -213,11 +216,11 @@ private:
 	void			CleanupFFmpeg();
 	int				FindCodec(const CMediaType* mtIn, BOOL bForced = FALSE);
 	void			AllocExtradata(const CMediaType* mt);
-	void			GetOutputFormats (int& nNumber, VIDEO_OUTPUT_FORMATS** ppFormats);
+	void			GetOutputFormats(int& nNumber, VFormatDesc** ppFormats) override;
 	void			DetectVideoCard(HWND hWnd);
 	void			BuildOutputFormat();
 
-	HRESULT			FillAVPacket(AVPacket *avpkt, const BYTE *buffer, int buflen);
+	HRESULT			FillAVPacket(const BYTE *buffer, int buflen);
 	HRESULT			DecodeInternal(AVPacket *avpkt, REFERENCE_TIME rtStartIn, REFERENCE_TIME rtStopIn, BOOL bPreroll = FALSE);
 	HRESULT			ParseInternal(const BYTE *buffer, int buflen, REFERENCE_TIME rtStartIn, REFERENCE_TIME rtStopIn, BOOL bPreroll);
 	HRESULT			Decode(const BYTE *buffer, int buflen, REFERENCE_TIME rtStartIn, REFERENCE_TIME rtStopIn, BOOL bSyncPoint = FALSE, BOOL bPreroll = FALSE);
@@ -235,12 +238,13 @@ private:
 
 	AVPixelFormat	m_dxva_pix_fmt;
 
-	HRESULT						CheckDXVA2Decoder(AVCodecContext *c);
+	HRESULT			CheckDXVA2Decoder(AVCodecContext *c);
 
-	static int					av_get_buffer(struct AVCodecContext *c, AVFrame *pic, int flags);
-	static enum AVPixelFormat	av_get_format(struct AVCodecContext *c, const enum AVPixelFormat* pix_fmts);
+	static int		av_get_buffer(struct AVCodecContext *c, AVFrame *pic, int flags);
+	static AVPixelFormat av_get_format(struct AVCodecContext *c, const enum AVPixelFormat* pix_fmts);
 
-	bool						CheckDXVACompatible(const enum AVCodecID codec, const enum AVPixelFormat pix_fmt, const int profile);
+	bool			CheckDXVACompatible(const enum AVCodecID codec, const enum AVPixelFormat pix_fmt, const int profile);
+	bool			DirectCopyPossible(const AVPixelFormat avformat) const;
 
 public:
 	CMPCVideoDecFilter(LPUNKNOWN lpunk, HRESULT* phr);
@@ -356,6 +360,8 @@ public:
 
 	// === Codec functions
 	HRESULT						SetFFMpegCodec(int nCodec, bool bEnabled);
+
+	static AVPixelFormat NonJPixelFmt(AVPixelFormat format);
 
 private:
 	friend class CVideoDecDXVAAllocator;

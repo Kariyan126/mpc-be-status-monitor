@@ -1,5 +1,5 @@
 @ECHO OFF
-REM (C) 2009-2024 see Authors.txt
+REM (C) 2009-2026 see Authors.txt
 REM
 REM This file is part of MPC-BE.
 REM
@@ -62,6 +62,7 @@ FOR %%A IN (%ARG%) DO (
   IF /I "%%A" == "Release"    SET "BUILDCFG=Release"    & SET /A ARGBC+=1
   IF /I "%%A" == "VS2019"     SET "COMPILER=VS2019"     & SET /A ARGCOMP+=1
   IF /I "%%A" == "VS2022"     SET "COMPILER=VS2022"     & SET /A ARGCOMP+=1
+  IF /I "%%A" == "VS2026"     SET "COMPILER=VS2026"     & SET /A ARGCOMP+=1
   IF /I "%%A" == "Packages"   SET "PACKAGES=True"       & SET /A ARGPA+=1 & SET /A ARGCL+=1 & SET /A ARGD+=1 & SET /A ARGF+=1 & SET /A ARGM+=1
   IF /I "%%A" == "Installer"  SET "INSTALLER=True"      & SET /A ARGIN+=1 & SET /A ARGCL+=1 & SET /A ARGD+=1 & SET /A ARGF+=1 & SET /A ARGM+=1
   IF /I "%%A" == "Zip"        SET "ZIP=True"            & SET /A ARGZI+=1 & SET /A ARGCL+=1 & SET /A ARGM+=1
@@ -109,6 +110,8 @@ IF /I "%COMPILER%" == "VS2019" (
   SET "PARAMS=%PARAMS% -version [16.0,17.0)"
 ) ELSE IF /I "%COMPILER%" == "VS2022" (
   SET "PARAMS=%PARAMS% -version [17.0,18.0)"
+) ELSE IF /I "%COMPILER%" == "VS2026" (
+  SET "PARAMS=%PARAMS% -version [18.0,19.0)"
 ) ELSE (
   SET "PARAMS=%PARAMS% -latest"
 )
@@ -142,42 +145,7 @@ SET START_DATE=%DATE%
 
 IF /I "%BUILDPLATFORM%" == "Win32" (GOTO Win32) ELSE IF /I "%BUILDPLATFORM%" == "x64" (GOTO x64)
 
-:Win32
-CALL "%VCVARS%" -arch=x86
-REM again set the source directory (fix possible bug in VS2017)
-CD /D %~dp0
-
-IF /I "%CONFIG%" == "Filters" (
-  CALL :SubFilters Win32
-  IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-  IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters Win32
-  GOTO x64
-)
-
-IF /I "%CONFIG%" == "Resources" CALL :SubResources Win32 && GOTO x64
-
-CALL :SubMPCBE Win32
-IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-
-IF /I "%CONFIG%" == "Main" GOTO x64
-
-CALL :SubResources Win32
-IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-
-IF /I "%INSTALLER%" == "True" CALL :SubCreateInstaller Win32
-IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-IF /I "%ZIP%" == "True"       CALL :SubCreatePackages MPC-BE Win32
-IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-
-IF /I "%CONFIG%" == "All" (
-  CALL :SubFilters Win32
-  IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
-  IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters Win32
-)
-
 :x64
-IF /I "%BUILDPLATFORM%" == "Win32" GOTO End
-
 CALL "%VCVARS%" -arch=amd64
 REM again set the source directory (fix possible bug in VS2017)
 CD /D %~dp0
@@ -186,15 +154,15 @@ IF /I "%CONFIG%" == "Filters" (
   CALL :SubFilters x64
   IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
   IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters x64
-  GOTO END
+  GOTO Win32
 )
 
-IF /I "%CONFIG%" == "Resources" CALL :SubResources x64 && GOTO END
+IF /I "%CONFIG%" == "Resources" CALL :SubResources x64 && GOTO Win32
 
 CALL :SubMPCBE x64
 IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
 
-IF /I "%CONFIG%" == "Main" GOTO End
+IF /I "%CONFIG%" == "Main" GOTO Win32
 
 CALL :SubResources x64
 IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
@@ -208,6 +176,41 @@ IF /I "%CONFIG%" == "All" (
   CALL :SubFilters x64
   IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
   IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters x64
+)
+
+:Win32
+IF /I "%BUILDPLATFORM%" == "x64" GOTO End
+
+CALL "%VCVARS%" -arch=x86
+REM again set the source directory (fix possible bug in VS2017)
+CD /D %~dp0
+
+IF /I "%CONFIG%" == "Filters" (
+  CALL :SubFilters Win32
+  IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+  IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters Win32
+  GOTO END
+)
+
+IF /I "%CONFIG%" == "Resources" CALL :SubResources Win32 && GOTO END
+
+CALL :SubMPCBE Win32
+IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+
+IF /I "%CONFIG%" == "Main" GOTO END
+
+CALL :SubResources Win32
+IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+
+IF /I "%INSTALLER%" == "True" CALL :SubCreateInstaller Win32
+IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+IF /I "%ZIP%" == "True"       CALL :SubCreatePackages MPC-BE Win32
+IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+
+IF /I "%CONFIG%" == "All" (
+  CALL :SubFilters Win32
+  IF !ERRORLEVEL! NEQ 0 EXIT /B !ERRORLEVEL!
+  IF /I "%ZIP%" == "True" CALL :SubCreatePackages Filters Win32
 )
 
 :End
@@ -316,10 +319,10 @@ IF /I "%BUILDCFG%" == "Debug" (
 EXIT /B
 )
 
-FOR %%A IN ("Armenian" "Basque" "Belarusian" "Bulgarian" "Catalan" "Chinese Simplified"
+FOR %%A IN ("Arabic" "Armenian" "Basque" "Belarusian" "Bulgarian" "Catalan" "Chinese Simplified"
  "Chinese Traditional" "Czech" "Croatian" "Dutch" "French" "German" "Greek" "Hebrew" "Hungarian"
  "Italian" "Japanese" "Korean" "Polish" "Portuguese" "Romanian" "Russian" "Slovak" "Slovenian" "Spanish"
- "Swedish" "Turkish" "Ukrainian"
+ "Swedish" "Turkish" "Ukrainian" "Vietnamese"
 ) DO (
  TITLE Compiling mpcresources - %%~A^|%1...
  MSBuild.exe mpcresources.sln %MSBUILD_SWITCHES%^

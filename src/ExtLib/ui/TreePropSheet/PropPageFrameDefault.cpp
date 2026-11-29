@@ -96,6 +96,9 @@ public:
 	HRESULT DrawThemeBackground(HTHEME hTheme, HDC hdc, int iPartId, int iStateId, const RECT *pRect, OPTIONAL const RECT *pClipRect) const
 	{THEMECALL(DrawThemeBackground)(hTheme, hdc, iPartId, iStateId, pRect, pClipRect);}
 
+	HRESULT DrawThemeEdge(HTHEME hTheme, HDC hdc, int iPartId, int iStateId, const RECT *pRect, UINT uEdge, UINT uFlags, OPTIONAL const RECT * pContentRect) const
+	{THEMECALL(DrawThemeEdge)(hTheme, hdc, iPartId, iStateId, pRect, uEdge, uFlags, pContentRect);}
+
 // function pointers
 private:
 #ifdef XPSUPPORT
@@ -113,6 +116,9 @@ private:
 
 	THEMEAPITYPE(DrawThemeBackground)(HTHEME hTheme, HDC hdc, int iPartId, int iStateId, const RECT *pRect, OPTIONAL const RECT *pClipRect);
 	THEMEAPIPTR(DrawThemeBackground);
+
+	THEMEAPITYPE(DrawThemeEdge)(HTHEME hTheme, HDC hdc, int iPartId, int iStateId, const RECT* pRect, UINT uEdge, UINT uFlags, OPTIONAL const RECT* pContentRect);
+	THEMEAPIPTR(DrawThemeEdge);
 #endif
 
 // properties
@@ -140,6 +146,7 @@ CThemeLib::CThemeLib()
 	GETTHEMECALL(CloseThemeData);
 	GETTHEMECALL(GetThemeBackgroundContentRect);
 	GETTHEMECALL(DrawThemeBackground);
+	GETTHEMECALL(DrawThemeEdge);
 #endif
 }
 
@@ -167,6 +174,12 @@ BEGIN_MESSAGE_MAP(CPropPageFrameDefault, CWnd)
 	ON_WM_ERASEBKGND()
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
+
+// <MPC-BE Custom Code>
+bool     CPropPageFrameDefault::s_bDarkMode = false;
+COLORREF CPropPageFrameDefault::s_clrFace   = RGB(37, 42, 47);
+COLORREF CPropPageFrameDefault::s_clrText   = RGB(179, 184, 189);
+// </MPC-BE Custom Code>
 
 
 CPropPageFrameDefault::CPropPageFrameDefault()
@@ -292,9 +305,22 @@ CRect CPropPageFrameDefault::CalcCaptionArea()
 void CPropPageFrameDefault::DrawCaption(CDC *pDc, CRect rect, LPCTSTR lpszCaption, HICON hIcon)
 {
 	// <MPC-BE Custom Code>
-	COLORREF	clrLeft = GetSysColor(COLOR_ACTIVECAPTION);
+	auto Lighten = [](COLORREF c, int d) -> COLORREF {
+		int r = GetRValue(c) + d; if (r > 255) { r = 255; }
+		int g = GetGValue(c) + d; if (g > 255) { g = 255; }
+		int b = GetBValue(c) + d; if (b > 255) { b = 255; }
+		return RGB(r, g, b);
+	};
+
+	COLORREF	clrLeft;
+	COLORREF	clrRight;
+	if (s_bDarkMode) {
+		clrLeft = clrRight = Lighten(s_clrFace, 14); // subtle header band above the page
+	} else {
+		clrLeft = GetSysColor(COLOR_ACTIVECAPTION);
+		clrRight = pDc->GetPixel(rect.right-1, rect.top);
+	}
 	// </MPC-BE Custom Code>
-	COLORREF	clrRight = pDc->GetPixel(rect.right-1, rect.top);
 	FillGradientRectH(pDc, rect, clrLeft, clrRight);
 
 	// draw icon
@@ -310,22 +336,20 @@ void CPropPageFrameDefault::DrawCaption(CDC *pDc, CRect rect, LPCTSTR lpszCaptio
 	// draw text
 	rect.left += 2;
 
-	COLORREF	clrPrev = pDc->SetTextColor(GetSysColor(COLOR_CAPTIONTEXT));
-	int				nBkStyle = pDc->SetBkMode(TRANSPARENT);
-	CFont			*pFont = (CFont*)pDc->SelectStockObject(SYSTEM_FONT);
+	COLORREF	clrPrev = pDc->SetTextColor(s_bDarkMode ? s_clrText : GetSysColor(COLOR_CAPTIONTEXT));
+	int			nBkStyle = pDc->SetBkMode(TRANSPARENT);
+	//CFont*	pFont = (CFont*)pDc->SelectStockObject(SYSTEM_FONT);
 
-	CFont* pSysFont = pDc->GetCurrentFont();
-	LOGFONT lf;
-	pSysFont->GetLogFont(&lf);
-	lf.lfHeight = -(rect.Height() * 72 / 96);
-	lf.lfWidth = 0;
-	// <MPC-BE Custom Code>
-	CString face = _T("Segoe UI");
-	_tcscpy_s(lf.lfFaceName, face);
-	// <MPC-BE Custom Code>
+	// MPC-BE custom code start
+	NONCLIENTMETRICSW ncm = { sizeof(NONCLIENTMETRICSW) };
+	VERIFY(SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, ncm.cbSize, &ncm, 0));
+	auto& lf = ncm.lfMessageFont;
+	lf.lfHeight = static_cast<long>(-.8f * rect.Height());
+	lf.lfWeight = FW_BOLD;
+
 	CFont f;
 	f.CreateFontIndirectW(&lf);
-	pDc->SelectObject(&f);
+	CFont* pFont = pDc->SelectObject(&f);
 
 	TEXTMETRICW GDIMetrics;
 	GetTextMetricsW(pDc->GetSafeHdc(), &GDIMetrics);
@@ -337,9 +361,10 @@ void CPropPageFrameDefault::DrawCaption(CDC *pDc, CRect rect, LPCTSTR lpszCaptio
 		pDc->SelectObject(&f);
 		GetTextMetricsW(pDc->GetSafeHdc(), &GDIMetrics);
 	}
-	rect.top -= GDIMetrics.tmDescent / 2;
+	rect.top -= GDIMetrics.tmDescent - 1;
+	// MPC-BE custom code end
 
-	pDc->DrawTextW(lpszCaption, rect, DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+	pDc->DrawTextW(lpszCaption, rect, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
 
 	pDc->SetTextColor(clrPrev);
 	pDc->SetBkMode(nBkStyle);
@@ -394,6 +419,15 @@ void CPropPageFrameDefault::OnPaint()
 
 BOOL CPropPageFrameDefault::OnEraseBkgnd(CDC* pDC)
 {
+	// <MPC-BE Custom Code>
+	if (s_bDarkMode) {
+		CRect rect;
+		GetClientRect(rect);
+		pDC->FillSolidRect(rect, s_clrFace);
+		return TRUE;
+	}
+	// </MPC-BE Custom Code>
+
 	if (g_ThemeLib.IsAvailable() && g_ThemeLib.IsThemeActive())
 	{
 		HTHEME	hTheme = g_ThemeLib.OpenThemeData(m_hWnd, L"Tab");
@@ -401,7 +435,8 @@ BOOL CPropPageFrameDefault::OnEraseBkgnd(CDC* pDC)
 		{
 			CRect	rect;
 			GetClientRect(rect);
-			g_ThemeLib.DrawThemeBackground(hTheme, pDC->m_hDC, TABP_PANE, 0, rect, NULL);
+			g_ThemeLib.DrawThemeBackground(hTheme, pDC->m_hDC, TABP_BODY, 0, rect, NULL);
+			g_ThemeLib.DrawThemeEdge(hTheme, pDC->m_hDC, TABP_BODY, 0, rect, BDR_SUNKENOUTER, BF_FLAT | BF_RECT, NULL);
 
 			g_ThemeLib.CloseThemeData(hTheme);
 		}

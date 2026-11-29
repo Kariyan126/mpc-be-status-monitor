@@ -1,5 +1,5 @@
 /*
- * (C) 2021-2024 see Authors.txt
+ * (C) 2021-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -23,6 +23,7 @@
 #include "ItemPropertiesDlg.h"
 #include "HistoryDlg.h"
 #include "DSUtil/std_helper.h"
+#include "controls/DarkTheme.h"
 
 // CHistoryDlg dialog
 
@@ -285,6 +286,10 @@ BOOL CHistoryDlg::OnInitDialog()
 
 	EnableSaveRestore(IDS_R_DLG_HISTORY);
 
+	SHAutoComplete(m_FilterEdit, SHACF_AUTOAPPEND_FORCE_OFF | SHACF_AUTOSUGGEST_FORCE_OFF);
+
+	DarkTheme::ThemeDialog(GetSafeHwnd());
+
 	return TRUE;
 }
 
@@ -292,7 +297,6 @@ BOOL CHistoryDlg::PreTranslateMessage(MSG* pMsg)
 {
 	if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN) {
 		if (pMsg->hwnd == m_list.GetSafeHwnd() && m_list.GetSelectedCount() > 0) {
-			CStringW paths;
 
 			if (POSITION pos = m_list.GetFirstSelectedItemPosition()) {
 				auto item  = m_list.GetNextSelectedItem(pos);
@@ -433,7 +437,7 @@ void CHistoryDlg::OnKeydownList(NMHDR* pNMHDR, LRESULT* pResult)
 	NMLVKEYDOWN* pLVKeyDow = (NMLVKEYDOWN*)pNMHDR;
 
 	if ((pLVKeyDow->flags & KF_EXTENDED) && pLVKeyDow->wVKey == VK_DELETE) {
-		CString str;
+		CStringW str;
 		str.Format(ResStr(IDS_REMOVEFROMLISTQUESTION), (int)m_list.GetSelectedCount());
 		if (IDYES == AfxMessageBox(str, MB_ICONQUESTION | MB_YESNO)) {
 			RemoveSelected();

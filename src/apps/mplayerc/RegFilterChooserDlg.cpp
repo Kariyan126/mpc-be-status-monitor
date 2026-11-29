@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -26,6 +26,7 @@
 #include "DSUtil/FileHandle.h"
 #include "DSUtil/std_helper.h"
 #include "PPageExternalFilters.h"
+#include "controls/DarkTheme.h"
 
 // CRegFilterChooserDlg dialog
 
@@ -48,7 +49,7 @@ void CRegFilterChooserDlg::AddToList(IMoniker* pMoniker)
 		CComVariant var;
 		if (SUCCEEDED(pPB->Read(CComBSTR(L"FriendlyName"), &var, nullptr))) {
 			CComVariant var2;
-			if (SUCCEEDED(pPB->Read(_T("CLSID"), &var2, nullptr))) {
+			if (SUCCEEDED(pPB->Read(L"CLSID", &var2, nullptr))) {
 				CStringW clsid(var2.bstrVal);
 				if (!clsid.IsEmpty() && IsSupportedExternalVideoRenderer(GUIDFromCString(clsid))) {
 					return;
@@ -98,6 +99,8 @@ BOOL CRegFilterChooserDlg::OnInitDialog()
 	AddAnchor(IDCANCEL, BOTTOM_RIGHT);
 
 	SetMinTrackSize(CSize(300,100));
+
+	DarkTheme::ThemeDialog(GetSafeHwnd());
 
 	return TRUE;
 }
@@ -149,7 +152,7 @@ void CRegFilterChooserDlg::OnBnClickedButton1()
 	dlg.m_ofn.lpstrInitialDir = s.strLastOpenFilterDir;
 
 	if (dlg.DoModal() == IDOK) {
-		CString fname = dlg.GetPathName();
+		CStringW fname = dlg.GetPathName();
 		s.strLastOpenFilterDir = GetAddSlash(GetFolderPath(fname));
 
 		CFilterMapper2 fm2(false);

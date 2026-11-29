@@ -1,5 +1,5 @@
 /*
- * (C) 2012-2024 see Authors.txt
+ * (C) 2012-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -22,17 +22,13 @@
 #include "MainFrm.h"
 #include "PPageFileMediaInfo.h"
 #include "DSUtil/FileHandle.h"
+#include "controls/DarkTheme.h"
 
-static String mi_get_lang_file()
+static MediaInfoLib::String mi_get_lang_file()
 {
-	HINSTANCE mpcres = nullptr;
-	int lang = AfxGetAppSettings().iLanguage;
+	HINSTANCE mpcres = LoadLibraryW(CMPlayerCApp::GetSatelliteDll(AfxGetAppSettings().iLanguage));
 
-	if (lang) {
-		mpcres = LoadLibraryW(CMPlayerCApp::GetSatelliteDll(lang));
-	}
-
-	String str = L"  Config_Text_ColumnSize;30";
+	MediaInfoLib::String str;
 	if (mpcres) {
 		HRSRC hRes = FindResourceW(mpcres, MAKEINTRESOURCEW(IDB_MEDIAINFO_LANGUAGE), L"FILE");
 
@@ -41,20 +37,10 @@ static String mi_get_lang_file()
 			if (lRes) {
 				LPCSTR lpMultiByteStr = (LPCSTR)LockResource(lRes);
 
-				BOOL acp = FALSE;
-				int dstlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, lpMultiByteStr, -1, nullptr, 0);
-				if (!dstlen) {
-					acp = TRUE;
-					dstlen = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, lpMultiByteStr, -1, nullptr, 0);
-				}
-
-				if (dstlen) {
-					WCHAR* wstr = new(std::nothrow) WCHAR[dstlen];
-					if (wstr) {
-						MultiByteToWideChar(acp ? CP_ACP : CP_UTF8, MB_ERR_INVALID_CHARS, lpMultiByteStr, -1, wstr, dstlen);
-						str = wstr;
-						delete [] wstr;
-					}
+				int len = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, lpMultiByteStr, -1, nullptr, 0);
+				if (len) {
+					str.resize(len-1);
+					MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, lpMultiByteStr, -1, str.data(), len);
 				}
 			}
 			FreeLibrary(mpcres);
@@ -67,7 +53,7 @@ static String mi_get_lang_file()
 // CPPageFileMediaInfo dialog
 
 IMPLEMENT_DYNAMIC(CPPageFileMediaInfo, CPropertyPage)
-CPPageFileMediaInfo::CPPageFileMediaInfo(const std::list<CString>& files, CDPI* pSheetDpi)
+CPPageFileMediaInfo::CPPageFileMediaInfo(const std::list<CStringW>& files, CDPI* pSheetDpi)
 	: CPropertyPage(CPPageFileMediaInfo::IDD, CPPageFileMediaInfo::IDD)
 	, m_files(files)
 	, m_pSheetDpi(pSheetDpi)
@@ -109,17 +95,17 @@ BOOL CPPageFileMediaInfo::OnInitDialog()
 	__super::OnInitDialog();
 
 	LOGFONTW lf = {};
-	lf.lfPitchAndFamily = DEFAULT_PITCH | FF_MODERN;
+	lf.lfPitchAndFamily = FIXED_PITCH | FF_DONTCARE;
 	lf.lfHeight = -m_pSheetDpi->ScaleY(12);
 
-	UINT i = 0;
-	BOOL success;
-
-	do {
-		wcscpy_s(lf.lfFaceName, LF_FACESIZE, MonospaceFonts[i]);
-		success = IsFontInstalled(MonospaceFonts[i]) && m_font.CreateFontIndirectW(&lf);
-		i++;
-	} while (!success && i < std::size(MonospaceFonts));
+	for(const auto& fontname : MonospaceFonts) {
+		if (IsFontInstalled(fontname)) {
+			wcscpy_s(lf.lfFaceName, LF_FACESIZE, fontname);
+			if (m_font.CreateFontIndirectW(&lf)) {
+				break;
+			}
+		}
+	}
 
 	m_edMediainfo.SetFont(&m_font);
 
@@ -131,6 +117,8 @@ BOOL CPPageFileMediaInfo::OnInitDialog()
 		m_cbFilename.EnableWindow(FALSE);
 	}
 	OnComboFileChange();
+
+	DarkTheme::ThemeDialog(GetSafeHwnd());
 
 	return TRUE;
 }
@@ -191,7 +179,7 @@ void CPPageFileMediaInfo::OnComboFileChange()
 	auto it = m_files.cbegin();
 	std::advance(it, m_fileindex);
 
-	MediaInfo MI;
+	MediaInfoLib::MediaInfo MI;
 
 	MI.Option(L"ParseSpeed", L"0.5");
 	MI.Option(L"Language", mi_get_lang_file());

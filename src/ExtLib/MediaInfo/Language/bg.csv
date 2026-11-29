@@ -14,8 +14,8 @@
  bit1;бит1
  bit2;бит2
  bit3;бит3
- bps;бпс
  Bps;Бпс
+ bps;бпс
  Byte1;Байт1
  Byte2;Байт2
  Byte3;Байт3
@@ -49,8 +49,8 @@
  frame3;кадър3
  GB;ГБ
  Gb;Гб
- Gbps;Гб/сек
  GBps;ГБ/сек
+ Gbps;Гб/сек
  GHz;ГХц
  GiB;ГиБ
  GibiByte1;ГибиБайт1
@@ -91,8 +91,8 @@
  KiloByte3;КилоБайт1
  MB;МБ
  Mb;Мб
- Mbps;Мб/сек
  MBps;МБ/сек
+ Mbps;Мб/сек
  MebiBit1;МебиБит1
  MebiBit2;МебиБит2
  MebiBit3;МебиБит3
@@ -161,7 +161,9 @@
 7.1ch;
 About;За
 About_Hint;За_Подсказване
+AC3_Metadata;
 Accompaniment;Съпровод
+acmod;
 Active_DisplayAspectRatio;
 Active_Height;
 Active_Width;
@@ -177,9 +179,9 @@ AdID;
 ADM: Show ChannelFormats;
 ADM: Show TrackUIDs;
 AdmProfile;
-Advanced;Разширен
-Advanced mode;Разширен режим
 Advanced mode -->;
+Advanced mode;Разширен режим
+Advanced;Разширен
 Album;Албум
 Album_ReplayGain_Gain;Албум_УсилващоПовторение_Усилване
 Album_ReplayGain_Peak;Албум_УсилващоПовторение_Връх
@@ -187,18 +189,24 @@ Alignment;Подравняване
 Alignment_Aligned;Подравняване_Подравнен
 Alignment_Split;Подравняване_Разделен
 All;Всичко
+AllFields;
 AlternateGroup;
+AnalyzeServicesMenu;
+App_About;
+App_Hide;
+App_Quit;
 Archival_Location;Архивна_Локация
 Arranger;Подреждане
 ArtDirector;ХудожественДиректор
 AspectRatio;Съотношение
 AssistantDirector;АсистентДиректор
 AssociatedVideo_FrameRate;
-at;от
 At least one file;Най-малко един файл
+at;от
 Attachments;
-Audio;Аудио
 Audio stream(s);Аудио поток(ци)
+Audio;Аудио
+Audio_Channels_Total;
 Audio_Codec_List;Аудио_Кодек_Списък
 Audio_Format_List;
 Audio_Format_WithHint_List;
@@ -238,6 +246,9 @@ BitRate_Mode_CBR;Режим_БитРейт_СБР
 BitRate_Mode_VBR;Режим_БитРейт_ВБР
 BitRate_Nominal;Нормален_БитРейт
 Bits-(Pixel*Frame);Битове-(Пиксел*Кадър)
+BitstreamLevel;
+Bring All to Front;
+bsid;
 BufferSize;
 Cancel;Откажи
 CaptionServiceName;
@@ -253,8 +264,8 @@ ChannelMode;
 ChannelPositions;КаналПозиции
 ChannelPositions_Original;
 Chapter(s);Дял(ове)
-Chapters;Дялове
 Chapters stream(s);Дялове поток(ци)
+Chapters;Дялове
 Chapters_Codec_List;Дялове_Кодек_Списък
 Chapters_No;Дялове_Но
 Chapters_Pos_Begin;
@@ -262,9 +273,9 @@ Chapters_Pos_End;
 ChaptersCount;ДяловеБрой
 CharacterSet;
 CheckNewVersion;ПровериНоваВерсия
-Choose custom;Избери потребителски
 Choose custom sheet;Избери потребителски формуляр
 Choose custom text;Избери потребителски текст
+Choose custom;Избери потребителски
 Choose export format;Избери формат за експортиране
 Choose file(s);Избери файл(ове)
 Choose filename;Избери име на файл
@@ -274,11 +285,15 @@ Chroma;Хрома
 ChromaSubsampling;ХромаПодСамплинг
 Classifier;
 ClearList;
-Close;Затвори
 Close all before open;Затвори всичко преди да отвориш
+Close;Затвори
+CloseAll;
 ClosedCaptionsLanguage;
 ClosedCaptionsPresent;
 ClosedCaptionsType;
+CloseFile;
+CloseWindow;
+cmixlev;
 Codec;Кодек
 Codec_Description;Кодек_Описание
 Codec_Info;Кодек_Инфо
@@ -308,10 +323,16 @@ ColorTheme;
 ColorTheme_Dark;
 ColorTheme_Light;
 ColorTheme_System;
+colour_description_present;
+colour_description_present_Source;
 colour_primaries;цветови_основи
+colour_primaries_Source;
 colour_range;
+colour_range_Source;
 Comment;Коментар
 CommissionedBy;ПоръчанОт
+Compare;
+CompareView;
 Compilation;
 ComplementaryObject;
 CompleteName;ЦялосноИме
@@ -322,6 +343,7 @@ Compression_Mode;
 Compression_Mode_Lossless;
 Compression_Mode_Lossy;
 Compression_Ratio;КомпресияСъотношение
+comprprof;
 Conductor;Диригент
 ConformanceCheck;
 ConformanceErrors;
@@ -333,6 +355,7 @@ Container and general information;Контейнер и главна инфор�
 Content;
 ContentType;КонтейнерТип
 CoProducer;Ко-Продуцент
+Copy;
 Copyright;ЗапазенаМарка
 CopyrightYear;
 CostumeDesigner;Дизайнер
@@ -344,6 +367,7 @@ Cover_Description;Калъфка_Описание
 Cover_Mime;Калъфка_Майм
 Cover_Type;Калъфка_Тип
 CoverData;
+CreatedOn;
 Cropped;Умалена
 Custom;Потребителски
 CustomDownmixTargets;
@@ -352,10 +376,11 @@ DarkMode;
 Date;Дата
 Debug;Дебъг
 Decimal point;Децимална точка
-Default;
 Default translation;
+Default;
 Default_Setting;
 DefaultTargetDeviceConfig;
+DefaultView;
 Delay;Забавяне
 Delay_Source;
 Delay_Source_Container;
@@ -364,6 +389,10 @@ Delete;Премахни
 Description;Описание
 Details;
 dialnorm;
+dialnorm_Average;
+dialnorm_Count;
+dialnorm_Maximum;
+dialnorm_Minimum;
 DialogueCorrected;
 DialogueEnhancement;
 DialogueNormalization;
@@ -386,6 +415,8 @@ Dolby_Atmos_Metadata;
 DolbyAtmos;
 Donate;Дари
 DotsPerInch;ДотНаИнч
+DownloadFile;
+DownloadFileError;
 Downmix;
 Downmix_5.1.x;
 Downmix_5to2;
@@ -400,6 +431,7 @@ Duration_Start_Command;
 Duration_Start2End;
 DynamicObject;
 DynamicRangeControl;
+dynrngprof;
 Eac3DrcProfile;
 Edit;Преработи
 EditedBy;ПреработенОт
@@ -409,7 +441,10 @@ ElementCount;
 EMail;Имейл
 Enable FFmpeg plugin;
 Encoded_Application;Енкодирана_Апликация
+Encoded_Application_Name;
+Encoded_Application_Version;
 Encoded_Date;Дата_Енкодиране
+Encoded_Hardware;
 Encoded_Library;Библиотека_Енкодиране
 Encoded_Library_Name;
 Encoded_Library_Settings;Библиотека_Енкодиране_Настройки
@@ -418,8 +453,11 @@ Encoded_Original;Оригинално_Енкодиране
 EncodedBy;ЕнкодиранОт
 EPG_Positions;ЕПГ_Позиции
 EpisodeTitleNumber;
+Error;
 Error_File;ФайлЗа_Грешки
 Error_File_Write;
+Error_Open;
+Error_Save;
 Events_MinDuration;
 Events_PaintOn;
 Events_PopOn;
@@ -434,8 +472,13 @@ Extensions;Екстенции
 External_Media_NotMounted;
 Family;Семеен
 Fax;Факс
-File;Файл
+Feature_AdvancedMode;
+Feature_FilesCompare;
+Feature_More;
+Feature_SelectView;
+Field;
 File size;Големина файл
+File;Файл
 File_Append;ФайлДобавка
 File_Created_Date;ФайлДатаСъздаване
 File_Created_Date_Local;ФайлДатаСъздаванеЛокално
@@ -453,10 +496,10 @@ FirstDisplay_Type;
 FirstFrameOfAction;
 FlatPanelTv;
 FlowID;
-Folder;Папка
 Folder (R);Папка (Ч)
 Folder (R)_Hint;Папка (Ч)_Подсказване
 Folder (Recursively);Папка (Рекурсивна)
+Folder;Папка
 Folder_Hint;Папка_Подсказване
 FolderName;ПапкаИме
 Forced;
@@ -517,6 +560,7 @@ FrameRate_Num;
 FrameRate_Original;СкоростКадри_Оригинално
 FrameRate_Real;
 FullParsing;
+FullParsingTips;
 Gallery;
 General;Генерално
 GeneralCompliance;
@@ -729,6 +773,7 @@ Height;Височина
 Height_CleanAperture;
 Height_Original;Оригинална_Височина
 Help;Помощ
+HideOthers;
 Hint;Подсказване
 HomeTheaterAvr;
 How many audio streams?;Колко аудио потоци?
@@ -739,8 +784,8 @@ HTML;HTML
 ID;ИД
 IdentClockStart;
 IFrameInterval;
-Image;Изображение
 Image stream(s);Изображение Поток(ци)
+Image;Изображение
 Image_Codec_List;Изображение_Кодек_Списък
 ImageCount;ИзображениеБрой
 ImmersiveStereo;
@@ -881,6 +926,7 @@ Language_lv;Език_лв
 Language_mg;Език_мг
 Language_mh;Език_мх
 Language_mi;Език_ми
+Language_mis;
 Language_mk;Език_мк
 Language_ml;Език_мл
 Language_mn;Език_мн
@@ -957,6 +1003,7 @@ Language_tw;
 Language_ty;
 Language_ug;
 Language_uk;
+Language_und;
 Language_ur;
 Language_uz;
 Language_ve;
@@ -971,20 +1018,23 @@ Language_yue;
 Language_za;
 Language_zh;
 Language_zh-cmn;
-Language_zh-cn;
 Language_zh-CN;
+Language_zh-cn;
 Language_zh-Hans;
 Language_zh-Hant;
-Language_zh-tw;
 Language_zh-TW;
+Language_zh-tw;
 Language_zh-yue;
 Language_zu;
+Language_zxx;
+LanguageChanges;
 Languages;
 LawRating;НисъкРейтинг
-LegacyStreamDisplay;
 LCCN;ЛССН
+LegacyStreamDisplay;
 LfeAttenuationKnown;
 LfeMixGain;
+lfeon;
 Library;Библиотека
 Lifetime_Subscribe_Button;
 Lightness;Осветеност
@@ -1029,6 +1079,7 @@ LtRtCenterMixGain;
 LtRtSurroundMixGain;
 Lyricist;Поет
 Lyrics;Текстове
+MacCreatedBy;
 Mastered_Date;Дата изработка
 MasteredBy;ИзработкаОт
 MasteringDisplay_ColorPrimaries;
@@ -1036,6 +1087,7 @@ MasteringDisplay_Luminance;
 Matrix_Channel(s);
 Matrix_ChannelPositions;
 matrix_coefficients;мартица_коефициент
+matrix_coefficients_Source;
 Matrix_Format;
 MaxCLL;
 MaxFALL;
@@ -1046,8 +1098,9 @@ MD5;
 MD5_Unencoded;
 MediaInfo_About;Медиа Инфо_За
 MediaInfo_About_About;
-Menu;Меню
+MediaInfo_WebSite;
 Menu stream(s);Меню поток(ци)
+Menu;Меню
 Menu_Codec_List;Меню_Кодек_Списък
 Menu_Hint;Меню_Подсказване
 Menu_No;Меню_Но
@@ -1056,6 +1109,7 @@ MenuID;МенюИД
 Metadata_Format;
 Metadata_Format_Type;
 Metadata_MuxingMode;
+Minimize;
 MixType;
 mn;мн
 Mood;Настроение
@@ -1096,10 +1150,15 @@ Object;
 ObjectCount;
 OK;Да
 One output file per input file;Един изходящ при един входящ файл
+OnlyDiffer;
+OnlyIdentical;
 Open;Отвори
 OpenCaptionsLanguage;
 OpenCaptionsPresent;
 OpenCaptionsType;
+OpenFile;
+OpenFileError;
+OpenRecent;
 Options;Опций
 Options_Hint;Опций_Подсказване
 Original;Оригинал
@@ -1111,17 +1170,21 @@ Originator;
 Other;Други
 OtherIdentifier;
 OtherIdentifierType;
-Output;Изходящ
+OtherViews;
 Output format;Изходящ Формат
+Output;Изходящ
 OverallBitRate;ОбщаБитСкорост
 OverallBitRate_Maximum;ОбщаБитСкорост_Максимум
 OverallBitRate_Minimum;ОбщаБитСкорост_Минимум
 OverallBitRate_Mode;ОбщаБитСкорост_Режим
 OverallBitRate_Nominal;ОбщаБитСкорост_Номинал
+OverallBitRate_Precision_Max;
+OverallBitRate_Precision_Min;
 PackageName;
 PackFormat;
 Part;Част
 Part_Count;Част_Брой
+PartialParsing;
 PartNumber;
 PartTotal;
 Performer;Изпълнител
@@ -1148,12 +1211,14 @@ Position_Total;Позиция_Обща
 Preferences;Настройки
 PreferredDownmix;
 Premium;
+Premium_Feature;
 Premium_Summary;
 PreselectionLabel;
 Presentation;
 PresentationConfig;
 PresentationConfig_ContentClassifier;
 PresentationID;
+PresentationLevel;
 PreviousDownmixType5ch;
 PreviousMixType2ch;
 PrimaryAudioLanguage;
@@ -1169,6 +1234,7 @@ ProgrammeTextLanguage;
 ProgrammeTitle;
 Publisher;Издател
 Purchased_Date;ДатаПоръчан
+PurchaseInformation;
 Quote character;Цитат характер
 RadioStation;РадиоСтанция
 Rating;Рейтинг
@@ -1183,8 +1249,10 @@ Renew;
 ReplayGain_Gain;УсилващоПовторение_Усилване
 ReplayGain_Peak;УсилващоПовторение_Усилване_Връх
 Report;
+ReportBy;
 Resolution;Резолюция
 RestoreLifetimeSubscription;
+Retry;
 s;с
 Sampled_Height;
 Sampled_Width;
@@ -1210,6 +1278,7 @@ Season;Сезон
 SecondaryAudioLanguage;
 see below;виж долу
 Select your directory;
+SelectAll;
 Send HeaderFile;Изпрати Хедер Файл
 Separator_Columns;Разделител_Колони
 Separator_Lines;Разделител_Линий
@@ -1218,21 +1287,25 @@ ServiceChannel;СървисКанал
 ServiceKind;
 ServiceName;СървисИме
 ServiceProvider;СървисДоставчик
+Services;
 ServiceType;СървисТип
 Set;Нагласи
 Set_Count;Нагласа_Брой
 Setup;Настрой
 Sharpness;Яснота
-Sheet;Формуляр
 Sheet (Complete);Формуляр (Цялостен)
-Shell extension;Шел екстенция
+Sheet;Формуляр
 Shell extension, folder;Шел екстенция, папка
 Shell extension, separate instance;
+Shell extension;Шел екстенция
 Shell InfoTip;Шел ИнфоИнфо
 ShimName;
 ShimVersion;
 Show menu;Показ меню
 Show toolbar;Показ инструментибар
+Show;
+ShowAll;
+ShowMore;
 SignalGroup;
 SigningPresent;
 SignLanguage;
@@ -1247,6 +1320,7 @@ Source_StreamSize;
 Source_StreamSize_Encoded;
 SpokenSubtitles;
 Standard;Стандарт
+Stored_Height;
 StoreMethod_InterleavedFields;
 StoreMethod_SeparatedFields;
 StoreMethod_SeparatedFields_1;
@@ -1261,6 +1335,7 @@ StreamKind;ПотокВид
 StreamKindID;ПотокВидИД
 StreamKindPos;ПотокВидПоз
 StreamOrder;
+Streams;
 StreamSize;ПотокРазмер
 StreamSize_Demuxed;
 StreamSize_Encoded;
@@ -1270,6 +1345,7 @@ Subscribe;
 Subscribe_Button;
 Subscribe_Failed;
 Subscribe_Manage;
+Subscribe_Premium;
 Subscribe_Renew;
 Subscribe_Renew_Price;
 Subscribe_Unaviable;
@@ -1287,6 +1363,8 @@ Summary;Обобщение
 Supported formats;Поддържани формати
 Supported?;Поддържан?
 SupportUs;
+SupportUs2;
+surmixlev;
 SurroundAttenuationKnown;
 SwitchGroup;
 Synopsis;Резюме
@@ -1297,11 +1375,12 @@ TargetDeviceConfig;
 Technician;Техник
 TermsOfUse;УсловияНаПолзване
 TertiaryAudioLanguage;
-Text;Текст
+TestContinuousFileNames;
 Text - Custom;Текст - Потребителски
 Text (HTML);Текст (HTML)
 Text stream(s);Текст поток(ци)
 Text streams;Текст потоци
+Text;Текст
 Text_Codec_List;Текст_Кодек_Списък
 Text_Format_List;
 Text_Format_WithHint_List;
@@ -1335,17 +1414,22 @@ TopFrontToSide;
 Total;Общо
 TotalNumberOfParts;
 TotalProgrammeDuration;
+TraceLevel0;
+TraceLevel5;
+TraceLevel9;
+TraceLevel10;
 Track;Номер
 Track_Count;Номер_Брой
 TrackFormat;
 TrackIndex;
 TrackUID;
 transfer_characteristics;трансфер_характеристики
+transfer_characteristics_Source;
 Translate_Reports;
 Translator;Преводач
 Transport;
-Tree;Дърво
 Tree & Text;Дърво и Текст
+Tree;Дърво
 Trim_Center;
 Trim_Height;
 Trim_Surround;
@@ -1362,6 +1446,26 @@ TrimMode8i;
 TruePeakLevel;
 TruePeakLevel_Album;
 Type;
+Type_Composer;
+Type_Conductor;
+Type_Cover;
+Type_Cover_Back;
+Type_Cover_Media;
+Type_DuringPerformance;
+Type_DuringRecording;
+Type_FileIcon;
+Type_FileIcon_32x32;
+Type_Illustration;
+Type_LeafletPage;
+Type_Lyricist;
+Type_Performer;
+Type_Performer_Lead;
+Type_PerformerLogo;
+Type_Picture;
+Type_PublisherLogo;
+Type_RecordingLocation;
+Type_ScreenCapture;
+Type_Thumbnail;
 TypeDefinition;
 UniqueID;
 UniversalAdID;
@@ -1369,8 +1473,9 @@ UniversalAdID_Registry;
 UniversalAdID_Value;
 Unknown;Незнаен
 Url;ЮРЛ
-Video;Видео
+Value;
 Video stream(s);Видео поток(ци)
+Video;Видео
 Video_Codec_List;Видео_Кодек_Списък
 Video_Delay;Видео_Забавяне
 Video_Format_List;
@@ -1401,6 +1506,7 @@ WebSite_Video_More;Уебсайт_Видео_Повече
 Width;Ширина
 Width_CleanAperture;
 Width_Original;Ширина_Оригинал
+Window;
 WriteMe;ПишетеМи
 WriteToTranslator;ПишетеНаПреводача
 Written_Date;Написано_Дата
@@ -1409,5 +1515,6 @@ WrittenBy;НаписаноОт
 Yes;Да
 Your system;Вашата система
 Your translation;
-ZZ_Automatic_Percent;62
-ZZ_AutomaticLanguage_Percent;69
+Zoom;
+ZZ_Automatic_Percent;58
+ZZ_AutomaticLanguage_Percent;64

@@ -146,6 +146,15 @@
 #if defined(MEDIAINFO_AVC_YES)
     #include "MediaInfo/Video/File_Avc.h"
 #endif
+#if defined(MEDIAINFO_APV_YES)
+    #include "MediaInfo/Video/File_Apv.h"
+#endif
+#if defined(MEDIAINFO_AV1_YES)
+    #include "MediaInfo/Video/File_Av1.h"
+#endif
+#if defined(MEDIAINFO_AV2_YES)
+    #include "MediaInfo/Video/File_Av2.h"
+#endif
 #if defined(MEDIAINFO_AVSV_YES)
     #include "MediaInfo/Video/File_AvsV.h"
 #endif
@@ -154,6 +163,9 @@
 #endif
 #if defined(MEDIAINFO_DIRAC_YES)
     #include "MediaInfo/Video/File_Dirac.h"
+#endif
+#if defined(MEDIAINFO_MPEG4_YES) || defined(MEDIAINFO_MXF_YES)
+    #include "MediaInfo/Video/File_DolbyVisionMetadata.h"
 #endif
 #if defined(MEDIAINFO_FLIC_YES)
     #include "MediaInfo/Video/File_Flic.h"
@@ -329,6 +341,9 @@
 #if defined(MEDIAINFO_BPG_YES)
     #include "MediaInfo/Image/File_Bpg.h"
 #endif
+#if defined(MEDIAINFO_AMIGAICON_YES)
+    #include "MediaInfo/Image/File_AmigaIcon.h"
+#endif
 #if defined(MEDIAINFO_DDS_YES)
     #include "MediaInfo/Image/File_Dds.h"
 #endif
@@ -362,6 +377,10 @@
 #if defined(MEDIAINFO_TGA_YES)
     #include "MediaInfo/Image/File_Tga.h"
 #endif
+#if defined(MEDIAINFO_WEBP_YES)
+    #include "MediaInfo/Image/File_WebP.h"
+#endif
+
 
 //---------------------------------------------------------------------------
 // Tag
@@ -394,6 +413,9 @@
 #endif
 #if defined(MEDIAINFO_ISO9660_YES)
     #include "MediaInfo/Archive/File_Iso9660.h"
+#endif
+#if defined(MEDIAINFO_MACHO_YES)
+    #include "MediaInfo/Archive/File_MachO.h"
 #endif
 #if defined(MEDIAINFO_MZ_YES)
     #include "MediaInfo/Archive/File_Mz.h"
@@ -586,11 +608,27 @@ File__MultipleParsing::File__MultipleParsing()
     #if defined(MEDIAINFO_HEVC_YES)
         Parser.push_back(new File_Hevc());
     #endif
+    #if defined(MEDIAINFO_APV_YES)
+        Parser.push_back(new File_Apv());
+    #endif
+    #if defined(MEDIAINFO_AV1_YES)
+        {auto Temp=new File_Av1(); Temp->IsAnnexB=true; Parser.push_back(Temp);}
+        Parser.push_back(new File_Av1());
+    #endif
+    #if defined(MEDIAINFO_AV2_YES)
+        {auto Temp=new File_Av2(); Temp->IsAnnexB=true; Parser.push_back(Temp);}
+    #endif
+    #if defined(MEDIAINFO_AVS3V_YES)
+        Parser.push_back(new File_Avs3V());
+    #endif
     #if defined(MEDIAINFO_AVSV_YES)
         Parser.push_back(new File_AvsV());
     #endif
     #if defined(MEDIAINFO_DIRAC_YES)
         Parser.push_back(new File_Dirac());
+    #endif
+    #if defined(MEDIAINFO_MPEG4_YES) || defined(MEDIAINFO_MXF_YES)
+        Parser.push_back(new File_DolbyVisionMetadata());
     #endif
     #if defined(MEDIAINFO_FLIC_YES)
         Parser.push_back(new File_Flic());
@@ -670,6 +708,9 @@ File__MultipleParsing::File__MultipleParsing()
 //    #endif
     #if defined(MEDIAINFO_FLAC_YES)
         Parser.push_back(new File_Flac());
+    #endif
+    #if defined(MEDIAINFO_IAMF_YES)
+        Parser.push_back(new File_Iamf());
     #endif
     #if defined(MEDIAINFO_IT_YES)
         Parser.push_back(new File_ImpulseTracker());
@@ -751,6 +792,9 @@ File__MultipleParsing::File__MultipleParsing()
     #if defined(MEDIAINFO_BPG_YES)
         Parser.push_back(new File_Bpg());
     #endif
+    #if defined(MEDIAINFO_AMIGAICON_YES)
+        Parser.push_back(new File_AmigaIcon());
+    #endif
     #if defined(MEDIAINFO_DDS_YES)
         Parser.push_back(new File_Dds());
     #endif
@@ -781,6 +825,9 @@ File__MultipleParsing::File__MultipleParsing()
     #if defined(MEDIAINFO_TIFF_YES)
         Parser.push_back(new File_Tiff());
     #endif
+    #if defined(MEDIAINFO_WEBP_YES)
+        Parser.push_back(new File_WebP());
+    #endif
 
     // Tag
     #if defined(MEDIAINFO_SPHERICALVIDEO_YES)
@@ -808,6 +855,9 @@ File__MultipleParsing::File__MultipleParsing()
     #endif
     #if defined(MEDIAINFO_ISO9660_YES)
         Parser.push_back(new File_Iso9660());
+    #endif
+    #if defined(MEDIAINFO_MACHO_YES)
+        Parser.push_back(new File_MachO());
     #endif
     #if defined(MEDIAINFO_MZ_YES)
         Parser.push_back(new File_Mz());

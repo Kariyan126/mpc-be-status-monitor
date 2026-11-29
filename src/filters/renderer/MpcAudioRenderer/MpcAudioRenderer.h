@@ -1,5 +1,5 @@
 /*
- * (C) 2009-2025 see Authors.txt
+ * (C) 2009-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -31,6 +31,8 @@
 #include "AudioSyncClock.h"
 #include "DSUtil/Packet.h"
 #include <ExtLib/libbs2b/bs2bclass.h>
+
+#include <optional>
 
 #define MpcAudioRendererName L"MPC Audio Renderer"
 
@@ -187,6 +189,8 @@ public:
 	STDMETHODIMP_(BOOL)           GetCrossFeed() override;
 	STDMETHODIMP                  SetDummyChannels(BOOL bValue) override;
 	STDMETHODIMP_(BOOL)           GetDummyChannels() override;
+	STDMETHODIMP                  SetPauseKeepActive(BOOL bValue) override;
+	STDMETHODIMP_(BOOL)           GetPauseKeepActive() override;
 	STDMETHODIMP_(float)          GetLowLatencyMS() override;
 
 	// CMpcAudioRenderer
@@ -206,8 +210,11 @@ private:
 	void SetBalanceMask(const DWORD output_layout);
 	void ApplyVolumeBalance(BYTE* pData, UINT32 size);
 
+	REFERENCE_TIME m_rtNextFilteredSampleTime = INVALID_TIME;
+	REFERENCE_TIME m_rtFilteredSampleTimeOffset = 0;
 	CAudioFilter m_AudioFilter;
 	HRESULT SetupAudioFilter();
+	void FlushAudioFilter();
 
 	CDitherInt16 m_DitherInt16;
 
@@ -225,8 +232,10 @@ private:
 	bool CopyWaveFormat(const WAVEFORMATEX *pSrcWaveFormatEx, WAVEFORMATEX **ppDestWaveFormatEx);
 
 	bool    IsBitstream(const WAVEFORMATEX *pWaveFormatEx) const;
+	bool    CreateSupportedFormatList();
 	HRESULT SelectFormat(const WAVEFORMATEX* pwfx, WAVEFORMATEXTENSIBLE& wfex);
-	void    CreateFormat(WAVEFORMATEXTENSIBLE& wfex, WORD wBitsPerSample, WORD nChannels, DWORD dwChannelMask, DWORD nSamplesPerSec, WORD wValidBitsPerSample = 0);
+	void    CreateFormat(WAVEFORMATEXTENSIBLE& wfex,
+						 WORD wBitsPerSample, WORD nChannels, DWORD dwChannelMask, DWORD nSamplesPerSec, WORD wValidBitsPerSample = 0) const;
 
 	HRESULT StartAudioClient();
 
@@ -236,6 +245,7 @@ private:
 	HRESULT RenderWasapiBuffer();
 	void    CheckBufferStatus();
 	void    WasapiFlush();
+	void    FillPauseWhiteNoise(BYTE* pData, UINT32 nBytes);
 
 	// WASAPI variables
 	HMODULE            m_hAvrtLib;
@@ -261,6 +271,8 @@ private:
 	BOOL               m_bReleaseDeviceIdle;
 	BOOL               m_bUseCrossFeed;
 	BOOL               m_bDummyChannels;
+	BOOL               m_bPauseKeepActive;
+	uint32_t           m_nWhiteNoiseSeed;
 	FILTER_STATE       m_filterState;
 	float              m_fLowLatencyMS;
 
@@ -300,7 +312,7 @@ private:
 	std::vector<WORD>   m_nChannelsList;
 	std::vector<DWORD>  m_dwChannelMaskList;
 
-	BOOL                m_bReal32bitSupport;
+	std::optional<bool> m_bReal32bitSupport;
 
 	struct AudioParams {
 		WORD  wBitsPerSample;

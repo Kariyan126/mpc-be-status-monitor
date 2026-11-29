@@ -445,6 +445,23 @@ static Ztring Bdmv_Decimal_Hexa(int64u Number)
 }
 
 //***************************************************************************
+// Streams management
+//***************************************************************************
+
+//---------------------------------------------------------------------------
+void File_Bdmv::Streams_Accept()
+{
+    switch (type_indicator)
+    {
+    case Elements::CLPI: Fill(Stream_General, 0, General_Format, "Blu-ray Clip info"); break;
+    case Elements::INDX: Fill(Stream_General, 0, General_Format, "Blu-ray Index"); break;
+    case Elements::MOBJ: Fill(Stream_General, 0, General_Format, "Blu-ray Movie object"); break;
+    case Elements::MPLS: Fill(Stream_General, 0, General_Format, "Blu-ray Playlist"); break;
+    default:;
+    }
+}
+
+//***************************************************************************
 // Buffer - File header
 //***************************************************************************
 
@@ -498,7 +515,6 @@ void File_Bdmv::Read_Buffer_Continue()
     }
 
     //Parsing
-    int32u type_indicator;
     int16u version_numberH;
     Element_Begin1("Header");
     Get_C4 (type_indicator,                                     "type_indicator");
@@ -509,14 +525,6 @@ void File_Bdmv::Read_Buffer_Continue()
 
     FILLING_BEGIN();
         Accept("BDMV");
-        switch (type_indicator)
-        {
-            case Elements::CLPI : Fill(Stream_General, 0, General_Format, "Blu-ray Clip info"); break;
-            case Elements::INDX : Fill(Stream_General, 0, General_Format, "Blu-ray Index"); break;
-            case Elements::MOBJ : Fill(Stream_General, 0, General_Format, "Blu-ray Movie object"); break;
-            case Elements::MPLS : Fill(Stream_General, 0, General_Format, "Blu-ray Playlist"); break;
-            default             : ;
-        }
     FILLING_END();
 
     if (version_numberH==0x3031 || version_numberH==0x3032 || version_numberH==0x3033) //Version 1, 2 or 3 (3 = UHD Blu-ray)
@@ -1057,6 +1065,7 @@ void File_Bdmv::Mobj_MovieObjects()
     int16u number_of_mobjs;
     Skip_B4(                                                    "reserved");
     Get_B2 (number_of_mobjs,                                    "number_of_mobj");
+    Loop_CheckValue(number_of_mobjs, 4, "number_of_mobj");
     for (int16u mobjs_Pos=0; mobjs_Pos<number_of_mobjs; mobjs_Pos++)
     {
         Element_Begin1("mobj");
@@ -1068,6 +1077,7 @@ void File_Bdmv::Mobj_MovieObjects()
         Skip_BS(13,                                             "reserved");
         BS_End();
         Get_B2 (number_of_navigation_commands,                  "number_of_navigation_commands");
+        Loop_CheckValue(number_of_navigation_commands, 12, "number_of_navigation_commands");
         for (int16u navigation_command_Pos=0; navigation_command_Pos<number_of_navigation_commands; navigation_command_Pos++)
         {
             Element_Begin1("navigation_command");
@@ -1220,6 +1230,7 @@ void File_Bdmv::Mpls_PlayList_PlayItem_STN_table()
     if (End>Element_Size)
     {
         Skip_XX(Element_Size-Element_Offset,                "Problem");
+        Element_End0();
         return;
     }
     Skip_B2(                                                "unknown");
@@ -1524,7 +1535,8 @@ void File_Bdmv::Mpls_ExtensionData_SubPath_entries()
     Get_B4 (length,                                             "length");
     int64u End=Element_Offset+length;
     Get_B2 (number_of_SubPath_extensions,                       "number_of_SubPath_extensions");
-    for (int8u SubPath_extension=0; SubPath_extension<number_of_SubPath_extensions; SubPath_extension++)
+    Loop_CheckValue(number_of_SubPath_extensions, 6, "number_of_SubPath_extensions");
+    for (int16u SubPath_extension=0; SubPath_extension<number_of_SubPath_extensions; SubPath_extension++)
     {
         Element_Begin1("SubPath_extension");
         int32u SubPath_extension_length;

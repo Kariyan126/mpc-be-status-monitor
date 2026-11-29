@@ -1,8 +1,6 @@
 BIN_DIR       = ../../../_bin
-ZLIB_DIR      = ../zlib
 SPEEX_DIR     = ../speex
 SOXR_DIR      = ../soxr
-DAV1_DIR      = ../dav1d
 FFNVCODEC_DIR = ../nv-codec-headers/include
 UAVS3D_DIR    = ../uavs3d/source/decoder
 VVDEC_DIR     = ../vvdec/vvdec/include
@@ -32,14 +30,13 @@ TARGET_LIB         = $(TARGET_LIB_DIR)/ffmpeg.lib
 ARSCRIPT           = $(OBJ_DIR)script.ar
 
 # Compiler and NASM flags
-CFLAGS = -I. -I.. -Icompat/atomics/win32 -Icompat/windows \
-	   -Ilibavcodec \
-	   -I$(ZLIB_DIR) -I$(SPEEX_DIR) -I$(SOXR_DIR) -I$(DAV1_DIR) -I$(FFNVCODEC_DIR) -I$(UAVS3D_DIR) -I$(VVDEC_DIR) \
+CFLAGS = -I. -Icompat/atomics/win32 -Icompat/windows \
 	   -DHAVE_AV_CONFIG_H -D_ISOC99_SOURCE -D_XOPEN_SOURCE=600 \
 	   -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64 -DOPJ_STATIC \
-	   -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 \
+	   -D_WIN32_WINNT=0x0601 -DWINVER=0x0601 -DWIN32_LEAN_AND_MEAN \
 	   -fomit-frame-pointer -std=c17 \
-	   -fno-common -fno-ident -mthreads -Wno-discarded-qualifiers
+	   -fno-common -fno-ident -mthreads -Wno-discarded-qualifiers -Wno-incompatible-pointer-types
+
 NASMFLAGS = -I. -Pconfig.asm
 
 ifeq ($(64BIT),yes)
@@ -50,10 +47,12 @@ ifeq ($(64BIT),yes)
 	NASMFLAGS  += -f win64 -DWIN64=1 -DARCH_X86_32=0 -DARCH_X86_64=1 -DPIC
 else
 	TARGET_OS   = i686-w64-mingw32
-	CFLAGS     += -DWIN32 -D_WIN32 -DARCH_X86_32 -Wno-incompatible-pointer-types
+	CFLAGS     += -DWIN32 -D_WIN32 -DARCH_X86_32
 	OPTFLAGS    = -m32 -march=i686 -msse -msse2 -mfpmath=sse -mstackrealign
 	NASMFLAGS  += -f win32 -DWIN32=1 -DARCH_X86_32=1 -DARCH_X86_64=0 -DPREFIX
 endif
+
+OPTFLAGS += -MMD -Wno-deprecated-declarations -Wno-pointer-to-int-cast
 
 ifeq ($(DEBUG),yes)
 	CFLAGS     += -DDEBUG -D_DEBUG -g -Og
@@ -120,6 +119,7 @@ SRCS_LC = \
 	libavcodec/ac3enc.c \
 	libavcodec/ac3enc_float.c \
 	libavcodec/ac3tab.c \
+	libavcodec/ac4dec.c \
 	libavcodec/acelp_filters.c \
 	libavcodec/acelp_pitch_delay.c \
 	libavcodec/acelp_vectors.c \
@@ -147,6 +147,7 @@ SRCS_LC = \
 	libavcodec/atrac3plusdsp.c \
 	libavcodec/atrac9dec.c \
 	libavcodec/atsc_a53.c \
+	libavcodec/audio_frame_queue.c \
 	libavcodec/audiodsp.c \
 	libavcodec/av1_parse.c \
 	libavcodec/av1_parser.c \
@@ -167,11 +168,14 @@ SRCS_LC = \
 	libavcodec/canopus.c \
 	libavcodec/cbrt_data.c \
 	libavcodec/cbrt_data_fixed.c \
+	libavcodec/cbrt_tablegen_common.c \
 	libavcodec/cbs.c \
 	libavcodec/cbs_av1.c \
 	libavcodec/cbs_bsf.c \
+	libavcodec/cbs_h266.c \
 	libavcodec/cbs_h2645.c \
 	libavcodec/cbs_sei.c \
+	libavcodec/cbs_vp9.c \
 	libavcodec/celp_filters.c \
 	libavcodec/celp_math.c \
 	libavcodec/cfhd.c \
@@ -255,9 +259,9 @@ SRCS_LC = \
 	libavcodec/flacdec.c \
 	libavcodec/flacdsp.c \
 	libavcodec/flashsv.c \
+	libavcodec/float_fmul_reverse.c \
 	libavcodec/float2half.c \
 	libavcodec/flvdec.c \
-	libavcodec/fmtconvert.c \
 	libavcodec/frame_thread_encoder.c \
 	libavcodec/fraps.c \
 	libavcodec/g2meet.c \
@@ -316,6 +320,7 @@ SRCS_LC = \
 	libavcodec/intrax8.c \
 	libavcodec/intrax8dsp.c \
 	libavcodec/ituh263dec.c \
+	libavcodec/itut35.c \
 	libavcodec/ivi.c \
 	libavcodec/ivi_dsp.c \
 	libavcodec/jpeg2000.c \
@@ -333,7 +338,6 @@ SRCS_LC = \
 	libavcodec/lagarith.c \
 	libavcodec/lagarithrac.c \
 	libavcodec/latm_parser.c \
-	libavcodec/lcevcdec.c \
 	libavcodec/libdav1d.c \
 	libavcodec/libfdk-aacdec.c \
 	libavcodec/libspeexdec.c \
@@ -419,6 +423,7 @@ SRCS_LC = \
 	libavcodec/aac/aacdec_lpd.c \
 	libavcodec/aac/aacdec_tab.c \
 	libavcodec/aac/aacdec_usac.c \
+	libavcodec/aac/aacdec_usac_mps212.c \
 	\
 	libavcodec/hevc/cabac.c \
 	libavcodec/hevc/data.c \
@@ -519,7 +524,6 @@ SRCS_LC_B = \
 	libavcodec/utvideodsp.c \
 	libavcodec/utils.c \
 	libavcodec/v210dec.c \
-	libavcodec/v410dec.c \
 	libavcodec/vc1.c \
 	libavcodec/vc1_block.c \
 	libavcodec/vc1_loopfilter.c \
@@ -544,7 +548,7 @@ SRCS_LC_B = \
 	libavcodec/vp5.c \
 	libavcodec/vp56.c \
 	libavcodec/vp56data.c \
-	libavcodec/vp56dsp.c \
+	libavcodec/vp5dsp.c \
 	libavcodec/vp6.c \
 	libavcodec/vp6dsp.c \
 	libavcodec/vp8.c \
@@ -574,7 +578,6 @@ SRCS_LC_B = \
 	libavcodec/wmalosslessdec.c \
 	libavcodec/wmaprodec.c \
 	libavcodec/wmavoice.c \
-	libavcodec/wmv2.c \
 	libavcodec/wmv2data.c \
 	libavcodec/wmv2dec.c \
 	libavcodec/wmv2dsp.c \
@@ -586,6 +589,7 @@ SRCS_LC_B = \
 	libavcodec/opus/dec.c \
 	libavcodec/opus/dec_celt.c \
 	libavcodec/opus/dsp.c \
+	libavcodec/opus/frame_duration_tab.c \
 	libavcodec/opus/parse.c \
 	libavcodec/opus/parser.c \
 	libavcodec/opus/pvq.c \
@@ -626,7 +630,6 @@ SRCS_LC_B = \
 	libavcodec/x86/fdct.c \
 	libavcodec/x86/fdctdsp_init.c \
 	libavcodec/x86/flacdsp_init.c \
-	libavcodec/x86/fmtconvert_init.c \
 	libavcodec/x86/h263dsp_init.c \
 	libavcodec/x86/h264_cabac.c \
 	libavcodec/x86/h264_intrapred_init.c \
@@ -653,7 +656,6 @@ SRCS_LC_B = \
 	libavcodec/x86/rv34dsp_init.c \
 	libavcodec/x86/rv40dsp_init.c \
 	libavcodec/x86/sbrdsp_init.c \
-	libavcodec/x86/snowdsp.c \
 	libavcodec/x86/synth_filter_init.c \
 	libavcodec/x86/takdsp_init.c \
 	libavcodec/x86/ttadsp_init.c \
@@ -675,8 +677,7 @@ SRCS_LC_B = \
 	libavcodec/x86/h26x/h2656dsp.c \
 	\
 	libavcodec/x86/hevc/dsp_init.c \
-	libavcodec/x86/hevc/patch_idct_intrinsic.c \
-	libavcodec/x86/hevc/patch_intra_intrinsic.c \
+	libavcodec/x86/hevc/pred_init.c \
 	\
 	libavcodec/x86/vvc/dsp_init.c
 
@@ -715,7 +716,6 @@ SRCS_LF = \
 	libavfilter/buffersink.c \
 	libavfilter/buffersrc.c \
 	libavfilter/formats.c \
-	libavfilter/framepool.c \
 	libavfilter/framequeue.c \
 	libavfilter/graphparser.c \
 	libavfilter/pthread.c \
@@ -746,9 +746,12 @@ SRCS_LU = \
 	libavutil/film_grain_params.c \
 	libavutil/fixed_dsp.c \
 	libavutil/float_dsp.c \
+	libavutil/float_fmul_reverse.c \
 	libavutil/float_scalarproduct.c \
 	libavutil/float2half.c \
 	libavutil/frame.c \
+	libavutil/framepool.c \
+	libavutil/gain_map.c \
 	libavutil/half2float.c \
 	libavutil/hdr_dynamic_metadata.c \
 	libavutil/hdr_dynamic_vivid_metadata.c \
@@ -805,6 +808,7 @@ SRCS_LU = \
 SRCS_LR = \
 	libswresample/audioconvert.c \
 	libswresample/dither.c\
+	libswresample/dsd2pcm.c\
 	libswresample/options.c \
 	libswresample/rematrix.c \
 	libswresample/resample.c \
@@ -822,6 +826,7 @@ SRCS_LS = \
 	libswscale/alphablend.c \
 	libswscale/cms.c \
 	libswscale/csputils.c \
+	libswscale/filters.c \
 	libswscale/format.c \
 	libswscale/gamma.c \
 	libswscale/graph.c \
@@ -829,19 +834,29 @@ SRCS_LS = \
 	libswscale/hscale.c \
 	libswscale/hscale_fast_bilinear.c \
 	libswscale/input.c \
+	libswscale/jit.c \
 	libswscale/lut3d.c \
+	libswscale/ops.c \
+	libswscale/ops_chain.c \
+	libswscale/ops_dispatch.c \
+	libswscale/ops_memcpy.c \
+	libswscale/ops_optimizer.c \
 	libswscale/options.c \
 	libswscale/output.c \
+	libswscale/rational64.c \
 	libswscale/rgb2rgb.c \
 	libswscale/slice.c \
 	libswscale/swscale.c \
 	libswscale/swscale_unscaled.c \
+	libswscale/uops.c \
+	libswscale/uops_backend.c \
 	libswscale/utils.c \
 	libswscale/version.c \
 	libswscale/vscale.c \
 	libswscale/yuv2rgb.c \
 	\
 	libswscale/x86/hscale_fast_bilinear_simd.c \
+	libswscale/x86/ops.c \
 	libswscale/x86/rgb2rgb.c \
 	libswscale/x86/swscale.c \
 	libswscale/x86/yuv2rgb.c
@@ -861,7 +876,6 @@ SRCS_ASM_LC = \
 	libavcodec/x86/dirac_dwt.asm \
 	libavcodec/x86/diracdsp.asm \
 	libavcodec/x86/flacdsp.asm \
-	libavcodec/x86/fmtconvert.asm \
 	libavcodec/x86/fpel.asm \
 	libavcodec/x86/h263_loopfilter.asm \
 	libavcodec/x86/h264_chromamc.asm \
@@ -902,6 +916,7 @@ SRCS_ASM_LC = \
 	libavcodec/x86/ttadsp.asm \
 	libavcodec/x86/utvideodsp.asm \
 	libavcodec/x86/v210.asm \
+	libavcodec/x86/vc1dsp_inv_trans.asm \
 	libavcodec/x86/vc1dsp_loopfilter.asm \
 	libavcodec/x86/vc1dsp_mc.asm \
 	libavcodec/x86/videodsp.asm \
@@ -914,6 +929,7 @@ SRCS_ASM_LC = \
 	libavcodec/x86/vp9intrapred_16bpp.asm \
 	libavcodec/x86/vp9itxfm.asm \
 	libavcodec/x86/vp9itxfm_16bpp.asm \
+	libavcodec/x86/vp9itxfm_avx2.asm \
 	libavcodec/x86/vp9lpf.asm \
 	libavcodec/x86/vp9lpf_16bpp.asm \
 	libavcodec/x86/vp9mc.asm \
@@ -926,8 +942,10 @@ SRCS_ASM_LC = \
 	\
 	libavcodec/x86/hevc/add_res.asm \
 	libavcodec/x86/hevc/deblock.asm \
+	libavcodec/x86/hevc/dequant.asm \
 	libavcodec/x86/hevc/idct.asm \
 	libavcodec/x86/hevc/mc.asm \
+	libavcodec/x86/hevc/pred.asm \
 	libavcodec/x86/hevc/sao.asm \
 	libavcodec/x86/hevc/sao_10bit.asm \
 	\
@@ -943,6 +961,7 @@ SRCS_ASM_LF =
 
 SRCS_ASM_LU = \
 	libavutil/x86/cpuid.asm \
+	libavutil/x86/crc.asm \
 	libavutil/x86/emms.asm \
 	libavutil/x86/fixed_dsp.asm \
 	libavutil/x86/float_dsp.asm \
@@ -962,8 +981,17 @@ SRCS_ASM_LS = \
 	libswscale/x86/rgb_2_rgb.asm \
 	libswscale/x86/scale.asm \
 	libswscale/x86/scale_avx2.asm \
+	libswscale/x86/uops_macros.asm \
 	libswscale/x86/yuv_2_rgb.asm \
 	libswscale/x86/yuv2yuvX.asm
+
+ifeq ($(64BIT),yes)
+SRCS_ASM_LS += \
+	libswscale/x86/ops_common.asm \
+	libswscale/x86/ops_float.asm \
+	libswscale/x86/ops_include.asm \
+	libswscale/x86/ops_int.asm
+endif
 
 OBJS_LC = \
 	$(SRCS_LC:%.c=$(OBJ_DIR)%.o) \
@@ -992,9 +1020,29 @@ OBJS_LS = \
 	$(SRCS_ASM_LS:%.asm=$(OBJ_DIR)%.o)
 
 # Commands
-$(OBJ_DIR)%.o: %.c
+$(OBJ_DIR)libavcodec/%.o: libavcodec/%.c
 	@echo $<
-	@$(GCC_PREFIX)gcc -c $(CFLAGS) $(OPTFLAGS) -MMD -Wno-deprecated-declarations -Wno-pointer-to-int-cast -o $@ $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) -I.. -Ilibavcodec -I$(SPEEX_DIR) -I$(VVDEC_DIR) -I$(UAVS3D_DIR) -I$(FFNVCODEC_DIR) $(OPTFLAGS) -o $@ $<
+
+$(OBJ_DIR)libavfilter/%.o: libavfilter/%.c
+	@echo $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) $(OPTFLAGS) -o $@ $<
+
+$(OBJ_DIR)libavutil/%.o: libavutil/%.c
+	@echo $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) -I$(FFNVCODEC_DIR) $(OPTFLAGS) -o $@ $<
+
+$(OBJ_DIR)libswresample/%.o: libswresample/%.c
+	@echo $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) -I$(SOXR_DIR) $(OPTFLAGS) -o $@ $<
+
+$(OBJ_DIR)libswscale/%.o: libswscale/%.c
+	@echo $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) $(OPTFLAGS) -o $@ $<
+	
+$(OBJ_DIR)config.o: config.c
+	@echo $<
+	@$(GCC_PREFIX)gcc -c $(CFLAGS) $(OPTFLAGS) -o $@ $<	
 
 $(OBJ_DIR)%.o: %.asm
 	@echo $<

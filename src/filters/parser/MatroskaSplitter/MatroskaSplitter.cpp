@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -101,6 +101,8 @@ CFilterApp theApp;
 #include "DSUtil/Profile.h"
 
 #endif
+
+using namespace MatroskaReader;
 
 //
 // CMatroskaSplitterFilter
@@ -355,7 +357,7 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 				outputDesc.Format(L"Video %d", nVideo);
 
 				if (VideoTrackPins.size()) {
-					DLog(L"CMatroskaSplitterFilter::CreateOutputs() :Additional video stream '%S' (%I64u) is ignored", CodecID, (UINT64)pTE->TrackType);
+					DLog(L"CMatroskaSplitterFilter::CreateOutputs() :Additional video stream '%hs' (%I64u) is ignored", CodecID, (UINT64)pTE->TrackType);
 					continue;
 				}
 
@@ -371,6 +373,9 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 					VIDEOINFOHEADER* pvih = (VIDEOINFOHEADER*)mt.AllocFormatBuffer(sizeof(VIDEOINFOHEADER) + pTE->CodecPrivate.size() - sizeof(BITMAPINFOHEADER));
 					memset(mt.Format(), 0, mt.FormatLength());
 					memcpy(&pvih->bmiHeader, pTE->CodecPrivate.data(), pTE->CodecPrivate.size());
+
+					mt.subtype = FOURCCMap(pvih->bmiHeader.biCompression);
+					pvih->bmiHeader.biSizeImage = DIBSIZE(pvih->bmiHeader);
 
 					switch (pvih->bmiHeader.biCompression) {
 					case BI_RGB:
@@ -391,40 +396,38 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 					case FCC('v210'):
 						mt.subtype = MEDIASUBTYPE_v210;
 						pvih->bmiHeader.biBitCount = 20; // fix incorrect bitdepth (ffmpeg bug)
+						pvih->bmiHeader.biSizeImage = ALIGN((pvih->bmiHeader.biWidth + 5) / 6 * 16, 128) * std::abs(pvih->bmiHeader.biHeight);
 						mt.SetTemporalCompression(FALSE);
 						break;
 					case FCC('MPNG'):
 						mt.subtype = MEDIASUBTYPE_PNG;
 						mt.SetTemporalCompression(FALSE);
 						break;
-					default:
-						mt.subtype = FOURCCMap(pvih->bmiHeader.biCompression);
-					}
-
-					// fix frame size
-					if (pvih->bmiHeader.biCompression == FCC('v210')) {
-						pvih->bmiHeader.biSizeImage = ALIGN((pvih->bmiHeader.biWidth + 5) / 6 * 16, 128) * std::abs(pvih->bmiHeader.biHeight);
-					} else {
-						pvih->bmiHeader.biSizeImage = DIBSIZE(pvih->bmiHeader);
-					}
-					mt.SetSampleSize(pvih->bmiHeader.biSizeImage); 
-
-					mts.push_back(mt);
-
-					if (mt.subtype == MEDIASUBTYPE_HM10) {
-						std::vector<BYTE> pData;
-						if (ReadFirtsBlock(pData, pTE.get())) {
-							CBaseSplitterFileEx::hevchdr h;
-							CMediaType mt2;
-							if (m_pFile->CBaseSplitterFileEx::Read(h, pData, &mt2)) {
-								mts.insert(mts.cbegin(), mt2);
+					case FCC('y408'):
+						mt.subtype = MEDIASUBTYPE_LAV_RAWVIDEO;
+						break;
+					case FCC('H264'):
+					case FCC('h264'):
+						m_dtsonly = (pTE->CodecPrivate.empty() || pTE->CodecPrivate.data()[0] != 1);
+						break;
+					case FCC('HM10'):
+					case FCC('HEVC'):
+						{
+							std::vector<BYTE> pData;
+							if (ReadFirtsBlock(pData, pTE.get())) {
+								CBaseSplitterFileEx::hevchdr h;
+								CMediaType mt2;
+								if (m_pFile->CBaseSplitterFileEx::Read(h, pData, &mt2)) {
+									mt = mt2;
+								}
 							}
 						}
+						break;
 					}
 
-					if (mt.subtype == MEDIASUBTYPE_H264 || mt.subtype == MEDIASUBTYPE_h264) {
-						m_dtsonly = (pTE->CodecPrivate.empty() || pTE->CodecPrivate.data()[0] != 1);
-					}
+					mt.SetSampleSize(pvih->bmiHeader.biSizeImage);
+
+					mts.push_back(mt);
 				}
 				else if (CodecID == "V_MPEG4/ISO/AVC") {
 					if (pTE->CodecPrivate.size() > 9) {
@@ -615,6 +618,7 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 				else {
 					DWORD fourcc = 0;
 					WORD bitdepth = 0;
+
 					if (CodecID == "V_MJPEG") {
 						fourcc = FCC('MJPG');
 						mt.bTemporalCompression = FALSE; // Motion JPEG has only I frames
@@ -642,6 +646,10 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 							fourcc = GETU32(pTE->CodecPrivate.data());
 						} else {
 							fourcc = GETU32(pTE->CodecPrivate.data() + 4);
+							if (fourcc == FCC('apv1')) {
+								// convert to uppercase for compatibility with LAV Video Decoder 0.80.0-9
+								fourcc = FCC('APV1');
+							}
 						}
 					} else if (StartsWith(CodecID, "V_REAL/RV") && CodecID.GetLength() >= 11) {
 						fourcc = CodecID[7] + (CodecID[8] << 8) + (CodecID[9] << 16) + (CodecID[10] << 24);
@@ -677,9 +685,8 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 							bitdepth = 24;
 							break;
 						default:
-							fourcc = 0; // unknown FourCC
+							mt.subtype = MEDIASUBTYPE_LAV_RAWVIDEO;
 							break;
-							// TODO: bitdepth = 8 * framesize / (width * height)
 						}
 
 						mt.SetSampleSize(pTE->v.PixelWidth * (LONG)pTE->v.PixelHeight * bitdepth / 8); // fixed frame size
@@ -688,7 +695,7 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 
 					if (fourcc) {
 						mt.formattype = FORMAT_VideoInfo;
-						if (mt.subtype != MEDIASUBTYPE_icpf) {
+						if (mt.subtype != MEDIASUBTYPE_icpf && mt.subtype != MEDIASUBTYPE_LAV_RAWVIDEO) {
 							mt.subtype = FOURCCMap(fourcc);
 						}
 						VIDEOINFOHEADER* pvih = (VIDEOINFOHEADER*)mt.AllocFormatBuffer(sizeof(VIDEOINFOHEADER) + pTE->CodecPrivate.size());
@@ -963,8 +970,12 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 					}
 
 					if (pTE->v.Projection.ProjectionPoseRoll.IsValid()) {
+						double rotation = 360.0 - (double)pTE->v.Projection.ProjectionPoseRoll;
+						if (rotation >= 360.0) {
+							rotation -= 360;
+						}
 						CStringW strRotation;
-						strRotation.Format(L"%.0f", (double)pTE->v.Projection.ProjectionPoseRoll);
+						strRotation.Format(L"%.0f", rotation);
 						SetProperty(L"ROTATION", strRotation);
 					}
 
@@ -1195,21 +1206,20 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 							size = ParseAC3Header(pData.data(), &aframe);
 						}
 						if (size) {
-							if (aframe.param2) {
-								wfe = (WAVEFORMATEX*)mt.ReallocFormatBuffer(sizeof(WAVEFORMATEX) + 1);
-								wfe->cbSize = 1;
-								(reinterpret_cast<BYTE*>(wfe + 1))[0] = 1;
-							}
-
 							wfe->nChannels = aframe.channels;
 							wfe->nAvgBytesPerSec = size * aframe.samplerate / aframe.samples;
 							if (size + 8 <= (int)pData.size()) {
-								int size2 = ParseEAC3Header(pData.data() + size, &aframe);
+								int size2 = ParseEAC3Header(pData.data() + size, &aframe, static_cast<int>(pData.size()) - size);
 								if (size2 && aframe.param1 == EAC3_FRAME_TYPE_DEPENDENT) {
 									wfe->nChannels += aframe.channels - 2;
 									wfe->nAvgBytesPerSec = (size + size2) * aframe.samplerate / aframe.samples;
 								}
 							}
+						}
+						if (aframe.param2) {
+							wfe = (WAVEFORMATEX*)mt.ReallocFormatBuffer(sizeof(WAVEFORMATEX) + 1);
+							wfe->cbSize = 1;
+							(reinterpret_cast<BYTE*>(wfe + 1))[0] = 1;
 						}
 					}
 
@@ -1614,7 +1624,7 @@ HRESULT CMatroskaSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 			}
 
 			if (mts.empty()) {
-				DLog(L"CMatroskaSplitterFilter::CreateOutputs() : Unsupported TrackType '%S' (%I64u)", CodecID, (UINT64)pTE->TrackType);
+				DLog(L"CMatroskaSplitterFilter::CreateOutputs() : Unsupported TrackType '%hs' (%I64u)", CodecID, (UINT64)pTE->TrackType);
 				continue;
 			}
 

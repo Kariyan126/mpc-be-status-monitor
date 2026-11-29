@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,6 +21,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "../BaseSplitter/BaseSplitterFileEx.h"
 #include "DSUtil/ID3Tag.h"
 #include "DSUtil/ApeTag.h"
@@ -36,13 +38,15 @@ class CMpaSplitterFile : public CBaseSplitterFileEx
 		none,
 		mpa,
 		mp4a,
-		latm
+		latm,
+		ac4
 	};
 	mode m_mode;
 
 	mpahdr m_mpahdr;
 	aachdr m_aachdr;
 	latm_aachdr m_latmhdr;
+	ac4hdr m_ac4hdr;
 
 	__int64 m_startpos = 0;
 	__int64 m_endpos   = 0;
@@ -58,10 +62,10 @@ class CMpaSplitterFile : public CBaseSplitterFileEx
 
 public:
 	CMpaSplitterFile(IAsyncReader* pAsyncReader, HRESULT& hr);
-	virtual ~CMpaSplitterFile();
+	virtual ~CMpaSplitterFile() = default;
 
-	CID3Tag* m_pID3Tag;
-	CAPETag* m_pAPETag;
+	std::unique_ptr<CID3Tag> m_pID3Tag;
+	std::unique_ptr<CAPETag> m_pAPETag;
 
 	const CMediaType& GetMediaType() {
 		return m_mt;

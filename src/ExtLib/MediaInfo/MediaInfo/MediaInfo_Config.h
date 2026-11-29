@@ -54,6 +54,7 @@ enum basicformat
     {
         Flags_Cover_Data_base64,
         Flags_Enable_FFmpeg,
+        Flags_Enable_Mesh_Vertex_Data,
     };
 #else //MEDIAINFO_COMPRESS
     #define MEDIAINFO_FLAG1 0
@@ -218,6 +219,8 @@ public :
           #if MEDIAINFO_ADVANCED
           Ztring    Cover_Data_Set (const Ztring &NewValue);
           Ztring    Cover_Data_Get ();
+          Ztring    Flags_Enable_Mesh_Vertex_Data_Set(const Ztring &NewValue);
+          bool      Flags_Enable_Mesh_Vertex_Data_Get();
           #endif //MEDIAINFO_ADVANCED
           #if MEDIAINFO_ADVANCED && defined(MEDIAINFO_FILE_YES)
           Ztring    Enable_FFmpeg_Set (bool NewValue);
@@ -390,6 +393,9 @@ public :
           string        Mp4Profile(const Ztring& Value);
           string        Mp4Profile();
           string        Mp4Profile_List();
+          string        MxfProfile(const Ztring& Value);
+          string        MxfProfile();
+          string        MxfProfile_List();
           string        UsacProfile(const Ztring& Value);
           int8u         UsacProfile();
           string        UsacProfile_List();
@@ -439,6 +445,11 @@ public :
     #endif //MEDIAINFO_FIXITY
 
 private :
+    #if MEDIAINFO_CONFORMANCE
+        static string ProfileList_Set(const Ztring& Value, const char* const* Names, size_t Names_Size, const char* Kind, string& Result); //Comma separated list of names, case and hyphens are ignored, Result is the list of the names as provided in Names
+        string        ProfileList_Get(const char* const* Names, size_t Names_Size); //One name per line
+    #endif //MEDIAINFO_CONFORMANCE
+
     int64u          FormatDetection_MaximumOffset;
     #if MEDIAINFO_ADVANCED
         int64u      VariableGopDetection_Occurences;
@@ -558,6 +569,7 @@ private :
     #if MEDIAINFO_CONFORMANCE
     adm_profile     Adm_Profile;
     string          Mp4_Profile;
+    string          Mxf_Profile;
     int8u           Usac_Profile;
     bool            Warning_Error;
     #endif

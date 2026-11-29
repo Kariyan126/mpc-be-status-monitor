@@ -1,5 +1,5 @@
 /*
- * (C) 2015-2021 see Authors.txt
+ * (C) 2015-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,6 +21,7 @@
 #include "stdafx.h"
 #include <afxinet.h>
 #include "ItemPropertiesDlg.h"
+#include "controls/DarkTheme.h"
 
 // CItemPropertiesDlg
 
@@ -55,7 +56,7 @@ BOOL CItemPropertiesDlg::OnInitDialog()
 {
 	__super::OnInitDialog();
 
-	CString caption;
+	CStringW caption;
 	caption.Format(ResStr(IDS_PROPERTIESFOR), m_PropertyName);
 	SetWindowTextW(caption);
 
@@ -68,6 +69,8 @@ BOOL CItemPropertiesDlg::OnInitDialog()
 	GetWindowRect(r);
 	SetMinTrackSize(r.Size());
 	SetMaxTrackSize({ 1000, r.Height() });
+
+	DarkTheme::ThemeDialog(GetSafeHwnd());
 
 	return TRUE;
 }

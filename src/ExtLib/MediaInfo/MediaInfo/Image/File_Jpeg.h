@@ -27,8 +27,6 @@ namespace MediaInfoLib
 // Class File_Jpeg
 //***************************************************************************
 
-class File_C2pa;
-
 class File_Jpeg : public File__Analyze
 {
 public :
@@ -44,9 +42,22 @@ public :
     File_Jpeg();
 
 private :
+    struct seek_item {
+        string Type[2];
+        string MuxingMode[2];
+        string Mime{};
+        int64u Size{};
+        int64u Padding{};
+        int64u DependsOnFileOffset = 0;
+        size_t DependsOnStreamPos = 0;
+        bool IsParsed = false;
+    };
+
     //Streams management
     void Streams_Accept();
+    void Streams_Accept_PerImage(const seek_item& Item);
     void Streams_Finish();
+    void Streams_Finish_PerImage();
 
     //Buffer - File header
     bool FileHeader_Begin();
@@ -119,23 +130,23 @@ private :
     void EPH () { Data_Common(); };
     void SOD ();
     void ISEC() { Data_Common(); };
-    void SOF_();
-    void SOF0() {SOF_();};
-    void SOF1() {SOF_();};
-    void SOF2() {SOF_();};
-    void SOF3() {SOF_();}
+    void SOF_(int8u Encoding);
+    void SOF0() {SOF_(0x0);};
+    void SOF1() {SOF_(0x1);};
+    void SOF2() {SOF_(0x2);};
+    void SOF3() {SOF_(0x3);}
     void DHT () { Data_Common(); };
-    void SOF5() {SOF_();}
-    void SOF6() {SOF_();}
-    void SOF7() {SOF_();}
+    void SOF5() {SOF_(0x5);}
+    void SOF6() {SOF_(0x6);}
+    void SOF7() {SOF_(0x7);}
     void JPG () { Data_Common(); };
-    void SOF9() {SOF_();}
-    void SOFA() {SOF_();}
-    void SOFB() {SOF_();}
+    void SOF9() {SOF_(0x9);}
+    void SOFA() {SOF_(0xA);}
+    void SOFB() {SOF_(0xB);}
     void DAC () { Data_Common(); };
-    void SOFD() {SOF_();}
-    void SOFE() {SOF_();}
-    void SOFF() {SOF_();}
+    void SOFD() {SOF_(0xD);}
+    void SOFE() {SOF_(0xE);}
+    void SOFF() {SOF_(0xF);}
     void RST0() { Data_Common(); };
     void RST1() { Data_Common(); };
     void RST2() { Data_Common(); };
@@ -165,6 +176,8 @@ private :
     void APP1_XMP_Extension();
     void APP2();
     void APP2_ICC_PROFILE();
+    void APP2_ISO21496_1();
+    void APP2_MPF();
     void APP3() {Skip_XX(Element_Size, "Data");}
     void APP4() {Skip_XX(Element_Size, "Data");}
     void APP5() {Skip_XX(Element_Size, "Data");}
@@ -206,7 +219,17 @@ private :
     bool  APP0_JFIF_Parsed = false;
     bool  SOS_SOD_Parsed = false;
     bool  CME_Text_Parsed = false;
+    int64u GContainerItems_Offset = 0;
+    size_t Seek_Items_PrimaryStreamPos = 0;
+    string Seek_Items_PrimaryImageType;
+    std::map<int64u, seek_item> Seek_Items;
+    std::map<int64u, seek_item> Seek_Items_WithoutFirstImageOffset;
+    std::shared_ptr<void> GainMap_metadata_Adobe;
+    std::shared_ptr<void> GainMap_metadata_ISO;
+    std::unique_ptr<File__Analyze> Exif_Parser;
+    std::unique_ptr<File__Analyze> PSD_Parser;
     std::unique_ptr<File__Analyze> ICC_Parser;
+    std::unique_ptr<File__Analyze> GainMap_Parser;
     struct xmpext
     {
         xmpext(File__Analyze* NewParser)
@@ -215,6 +238,7 @@ private :
         }
 
         std::unique_ptr<File__Analyze> Parser;
+        uintptr_t GContainerItems = {};
         int32u LastOffset = 0;
     };
     std::map<std::string, xmpext> XmpExt_List;
@@ -229,6 +253,7 @@ private :
         int32u LastSequenceNumber = 0;
     };
     std::map<int16u, jpegxtext> JpegXtExt_List;
+    int64u Parsing_NonJPEG{};
 };
 
 } //NameSpace

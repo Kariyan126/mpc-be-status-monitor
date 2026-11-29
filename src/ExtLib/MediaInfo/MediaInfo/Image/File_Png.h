@@ -18,6 +18,7 @@
 //---------------------------------------------------------------------------
 #include "MediaInfo/File__Analyze.h"
 #include "MediaInfo/TimeCode.h"
+#include <memory>
 //---------------------------------------------------------------------------
 
 namespace MediaInfoLib
@@ -52,6 +53,7 @@ private :
 
     //Buffer - Global
     void Read_Buffer_Unsynched();
+    void Read_Buffer_AfterParsing();
     #if MEDIAINFO_SEEK
     size_t Read_Buffer_Seek (size_t Method, int64u Value, int64u ID) {return Read_Buffer_Seek_OneFramePerFile(Method, Value, ID);}
     #endif //MEDIAINFO_SEEK
@@ -69,7 +71,7 @@ private :
     void MEND() { Data_Common(); }
     void MHDR();
     void PLTE() { Data_Common(); }
-    void acTL() { Data_Common(); }
+    void acTL();
     void bKGD() { Data_Common(); }
     void caBX();
     void caNv() { Data_Common(); }
@@ -78,9 +80,11 @@ private :
     void cLLI();
     void cLLi() { cLLI(); }
     void eXIf();
-    void fcTL() { Data_Common(); }
-    void fdAT() { Data_Common(); }
+    void fcTL();
+    void fdAT();
     void gAMA();
+    void gdAT();
+    void gmAP();
     void hIST() { Data_Common(); }
     void iCCP();
     void iTXt() { Textual(bitset8().set(IsCompressed).set(IsUTF8)); }
@@ -89,7 +93,7 @@ private :
     void pHYs();
     void sBIT();
     void sPLT() { Data_Common(); }
-    void sRGB() { Data_Common(); }
+    void sRGB();
     void tEXt() { Textual(bitset8()); }
     void tIME();
     void tRNS() { Data_Common(); }
@@ -107,8 +111,16 @@ private :
     void Data_Common();
 
     //Temp
-    int64u Data_Size;
-    int32u Signature;
+    int64u Data_Size{};
+    int32u Signature{};
+    std::shared_ptr<void> GainMap_metadata_ISO;
+    std::unique_ptr<File__Analyze> GainMap_Parser;
+    bool IDATseen{};
+    bool isAPNG{};
+    int32u framecount{};
+    float64 duration{};
+    float64 framerate_min{};
+    float64 framerate_max{};
 };
 
 } //NameSpace

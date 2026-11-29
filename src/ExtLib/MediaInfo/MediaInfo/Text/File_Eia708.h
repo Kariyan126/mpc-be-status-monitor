@@ -129,10 +129,22 @@ private :
         };
         data Minimal;
         int8u WindowID;
+        bool HasContent;
+
+        //Stats
+        int64u LineCount;
+        size_t MaxCountOfLinesPerFrame;
+        size_t MaxCountOfCharsPerLine;
+        size_t Events_Total;
 
         stream()
         {
             WindowID=(int8u)-1;
+            HasContent=false;
+            LineCount=0;
+            MaxCountOfLinesPerFrame=0;
+            MaxCountOfCharsPerLine=0;
+            Events_Total=0;
         }
 
         ~stream()
@@ -140,8 +152,6 @@ private :
             for (size_t Pos=0; Pos<Windows.size(); Pos++)
                 delete Windows[Pos]; //Windows[Pos]=NULL;
         }
-
-        bool HasContent() { return !Windows.empty(); }
     };
     std::vector<stream*> Streams;
     int8u service_number;

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -26,6 +26,7 @@
 #include "PPageFileInfoDetails.h"
 #include "PPageFileInfoRes.h"
 #include "PPageFileMediaInfo.h"
+#include "controls/DarkTabCtrl.h"
 
 
 class CMainFrame;
@@ -75,6 +76,8 @@ private:
 	CButton m_Button_MI_SaveAs;
 	CButton m_Button_MI_Clipboard;
 
+	CDarkTabCtrl m_dark_tab; // owner-drawn dark tab attached in OnInitDialog when the dark theme is on
+
 	BOOL    m_bNeedInit = TRUE;
 	CRect   m_rCrt;
 	CRect   m_rWnd;
@@ -82,7 +85,7 @@ private:
 	int     m_nMinCY = 0;
 
 public:
-	CPPageFileInfoSheet(const std::list<CString>& files, CMainFrame* pMainFrame, CWnd* pParentWnd, const bool bOnlyMI = false);
+	CPPageFileInfoSheet(const std::list<CStringW>& files, CMainFrame* pMainFrame, CWnd* pParentWnd, const bool bOnlyMI = false);
 	virtual ~CPPageFileInfoSheet();
 
 	afx_msg void OnSaveAs();

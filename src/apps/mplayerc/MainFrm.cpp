@@ -1,6 +1,6 @@
 ﻿/*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -20,6 +20,7 @@
  */
 
 #include "stdafx.h"
+
 #include "MainFrm.h"
 #include <afxglobals.h>
 #include <..\src\mfc\afximpl.h>
@@ -36,6 +37,7 @@
 #include "GoToDlg.h"
 #include "PnSPresetsDlg.h"
 #include "MediaTypesDlg.h"
+#include "SaveFFmpegDialog.h"
 #include "SaveTextFileDialog.h"
 #include "SaveImageDialog.h"
 #include "FavoriteAddDlg.h"
@@ -54,6 +56,7 @@
 #include <moreuuids.h>
 #include <clsids.h>
 #include <psapi.h>
+#include <wmsdkidl.h>
 
 #include "GraphThread.h"
 #include "FGManager.h"
@@ -68,6 +71,8 @@
 #include <filters/renderer/VideoRenderers/IPinHook.h>
 #include "filters/ffmpeg_link_fix.h"
 #include "ComPropertySheet.h"
+#include "controls/DarkTheme.h"
+#include "controls/DarkTabCtrl.h"
 #include <comdef.h>
 #include <dwmapi.h>
 
@@ -91,11 +96,11 @@ namespace LAVVideo
 }
 #include "filters/renderer/VideoRenderers/Variables.h"
 
-#include "PlayerYouTubeDL.h"
 #include "./Controls/MenuEx.h"
 
 #include "Version.h"
 #include "Win10Api.h"
+#include "PlayerYouTube.h"
 
 #include <cmath>
 #include <ctime>
@@ -400,6 +405,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 	ON_UPDATE_COMMAND_UI(ID_PLAY_RESETRATE, OnUpdatePlayResetRate)
 	ON_COMMAND_RANGE(ID_PLAY_AUDIODELAY_PLUS, ID_PLAY_AUDIODELAY_MINUS, OnPlayChangeAudDelay)
 	ON_UPDATE_COMMAND_UI_RANGE(ID_PLAY_AUDIODELAY_PLUS, ID_PLAY_AUDIODELAY_MINUS, OnUpdatePlayChangeAudDelay)
+	ON_COMMAND(ID_PLAY_AUDIODELAY_ONOFF, OnAudDelayOnOff)
 	ON_COMMAND(ID_FILTERS_COPY_TO_CLIPBOARD, OnPlayFiltersCopyToClipboard)
 	ON_COMMAND_RANGE(ID_FILTERS_SUBITEM_START, ID_FILTERS_SUBITEM_END, OnPlayFilters)
 	ON_UPDATE_COMMAND_UI_RANGE(ID_FILTERS_SUBITEM_START, ID_FILTERS_SUBITEM_END, OnUpdatePlayFilters)
@@ -817,8 +823,18 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 
 	// Hide all dockable bars by default
 	for (const auto& pDockingBar : m_dockingbars) {
+		// Draw the bar frame / gripper / floating-frame border dark, like the playlist bar. Without
+		// this the Shader Editor, Capture, Navigation and Subresync bars render their sizing frame
+		// with light system colours (a bright "white frame", docked or floating).
+		// The playlist bar was dark before this work and stays keyed to the dark theme alone; the bars
+		// darkened here (Capture, Shader editor, Navigation, Subresync) follow the dialogs flag.
+		pDockingBar->m_bUseDarkTheme = (pDockingBar == &m_wndPlaylistBar) ? s.bUseDarkTheme : DarkTheme::IsActive();
 		pDockingBar->ShowWindow(SW_HIDE);
 	}
+
+	// Dark-theme every standard message box shown on the UI thread (Reset/Export settings, error
+	// prompts, ...) without wrapping each call site. Follows the theme toggle; no-op when it's off.
+	DarkTheme::InstallMessageBoxHook();
 
 	m_fileDropTarget.Register(this);
 
@@ -946,6 +962,10 @@ int CMainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 		m_CMediaControls.Init(this);
 	}
 
+	// keep DWM rendering the frame, or uxtheme paints a basic frame while the style changes for fullscreen
+	auto policy = DWMNCRP_ENABLED;
+	DwmSetWindowAttribute(m_hWnd, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy));
+
 	RegisterApplicationRestart(L"", RESTART_NO_CRASH | RESTART_NO_HANG);
 
 	cmdLineThread = std::thread([this] { cmdLineThreadFunction(); });
@@ -1030,7 +1050,6 @@ void CMainFrame::OnClose()
 	ShowWindow(SW_HIDE);
 
 	s.WinLircClient.DisConnect();
-	s.UIceClient.DisConnect();
 
 	SendAPICommand(CMD_DISCONNECT, L"\0"); // according to CMD_NOTIFYENDOFSTREAM (ctrl+f it here), you're not supposed to send NULL here
 
@@ -1269,8 +1288,14 @@ void CMainFrame::ShowTrayIcon(bool fShow)
 	}
 }
 
-void CMainFrame::SetTrayTip(CString str)
+void CMainFrame::SetTrayTip(const CStringW& str)
 {
+	static CStringW TrayTipStr;
+	if (TrayTipStr == str) {
+		return;
+	}
+	TrayTipStr = str;
+
 	NOTIFYICONDATAW tnid;
 	tnid.cbSize = sizeof(NOTIFYICONDATAW);
 	tnid.hWnd = m_hWnd;
@@ -1546,7 +1571,7 @@ LPCWSTR CMainFrame::GetTextForBar(int style)
 
 void CMainFrame::UpdateTitle()
 {
-	if (m_eMediaLoadState == MLS_LOADED && m_bUpdateTitle && m_pAMMC[0]) {
+	if (m_eMediaLoadState == MLS_LOADED && m_PlaybackInfo.bUpdateTitle && m_pAMMC[0]) {
 		for (const auto& pAMMC : m_pAMMC) {
 			if (pAMMC) {
 				CComBSTR bstr;
@@ -1851,6 +1876,36 @@ void CMainFrame::DestroyOSDBar()
 	}
 }
 
+void CMainFrame::ClipRectToMonitor(LPRECT prc)
+{
+	WINDOWPLACEMENT wp;
+	wp.length = sizeof(wp);
+	GetWindowPlacement(&wp);
+
+	int w = wp.rcNormalPosition.right - wp.rcNormalPosition.left;
+	int h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+
+	MONITORINFO mi = { sizeof(mi) };
+	GetMonitorInfoW(MonitorFromRect(prc, MONITOR_DEFAULTTONEAREST), &mi);
+
+	POINT cur_pos;
+	GetCursorPos(&cur_pos);
+
+	// by cursor position
+	// prc->left   = max(rcWork.left, min(rcWork.right-w, cur_pos.x - (double)((rnp.right-rnp.left)/((double)(rcWork.right-rcWork.left)/cur_pos.x))));
+	// prc->top    = max(rcWork.top,  min(rcWork.bottom-h, cur_pos.y - (double)((rnp.bottom-rnp.top)/((double)(rcWork.bottom-rcWork.top)/cur_pos.y))));
+
+	prc->left   = std::max(mi.rcWork.left, std::min(mi.rcWork.right-w, cur_pos.x - (w/2)));
+	prc->top    = std::max(mi.rcWork.top,  std::min(mi.rcWork.bottom-h, cur_pos.y - (h/2)));
+	prc->right  = prc->left + w;
+	prc->bottom = prc->top  + h;
+
+	rc_forceNP.left		= prc->left;
+	rc_forceNP.right	= prc->right;
+	rc_forceNP.top		= prc->top;
+	rc_forceNP.bottom	= prc->bottom;
+}
+
 void CMainFrame::OnEnterSizeMove()
 {
 	m_bWndZoomed = false;
@@ -1862,92 +1917,18 @@ void CMainFrame::OnEnterSizeMove()
 
 	MONITORINFO mi = { sizeof(mi) };
 	GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), &mi);
-	RECT rcWork = mi.rcWork;
 
 	if (IsZoomed() // window is maximized
-		|| (rcWindow.top == rcWork.top && rcWindow.bottom == rcWork.bottom) // window is aero snapped (???)
+		|| (rcWindow.top == mi.rcWork.top && rcWindow.bottom == mi.rcWork.bottom) // window is aero snapped (???)
 		|| m_bFullScreen) { // window is fullscreen
 
 		m_bWndZoomed = true;
 	}
 
 	if (!m_bWndZoomed) {
-		WINDOWPLACEMENT wp;
-		GetWindowPlacement(&wp);
-		RECT rcNormalPosition = wp.rcNormalPosition;
-		snap_x = cur_pos.x - rcNormalPosition.left;
-		snap_y = cur_pos.y - rcNormalPosition.top;
+		snap_x = cur_pos.x - rcWindow.left;
+		snap_y = cur_pos.y - rcWindow.top;
 	}
-}
-
-BOOL CMainFrame::isSnapClose(int a, int b)
-{
-	snap_Margin = GetSystemMetrics(SM_CYCAPTION);
-	return (abs(a - b) < snap_Margin);
-}
-
-void CMainFrame::OnMove(int x, int y)
-{
-	__super::OnMove(x, y);
-
-	//MoveVideoWindow(); // This isn't needed, based on my limited tests. If it is needed then please add a description the scenario(s) where it is needed.
-	m_wndView.Invalidate();
-
-	WINDOWPLACEMENT wp;
-	GetWindowPlacement(&wp);
-	if (!m_bFirstFSAfterLaunchOnFullScreen && !m_bFullScreen
-			&& IsWindowVisible() && wp.flags != WPF_RESTORETOMAXIMIZED && wp.showCmd != SW_SHOWMINIMIZED) {
-
-		CAppSettings& s = AfxGetAppSettings();
-		CRect rect;
-		GetWindowRect(&rect);
-
-		s.ptLastWindowPos = rect.TopLeft();
-
-		if (m_bAudioOnly && IsSomethingLoaded() && s.nAudioWindowMode == 2) {
-			s.szLastWindowSize.cx = rect.Width();
-		} else {
-			s.szLastWindowSize = rect.Size();
-		}
-	}
-
-	if (m_wndToolBar && ::IsWindow(m_wndToolBar.GetSafeHwnd())) {
-		m_wndToolBar.Invalidate();
-	}
-
-	FlyBarSetPos();
-	OSDBarSetPos();
-}
-
-void CMainFrame::ClipRectToMonitor(LPRECT prc)
-{
-	WINDOWPLACEMENT wp;
-	GetWindowPlacement(&wp);
-	RECT rcNormalPosition = wp.rcNormalPosition;
-
-	int w = rcNormalPosition.right - rcNormalPosition.left;
-	int h = rcNormalPosition.bottom - rcNormalPosition.top;
-
-	MONITORINFO mi = { sizeof(mi) };
-	GetMonitorInfoW(MonitorFromRect(prc, MONITOR_DEFAULTTONEAREST), &mi);
-	RECT rcWork = mi.rcWork;
-
-	POINT cur_pos;
-	GetCursorPos(&cur_pos);
-
-	// by cursor position
-	// prc->left   = max(rcWork.left, min(rcWork.right-w, cur_pos.x - (double)((rnp.right-rnp.left)/((double)(rcWork.right-rcWork.left)/cur_pos.x))));
-	// prc->top    = max(rcWork.top,  min(rcWork.bottom-h, cur_pos.y - (double)((rnp.bottom-rnp.top)/((double)(rcWork.bottom-rcWork.top)/cur_pos.y))));
-
-	prc->left   = std::max(rcWork.left, std::min(rcWork.right-w, cur_pos.x - (w/2)));
-	prc->top    = std::max(rcWork.top,  std::min(rcWork.bottom-h, cur_pos.y - (h/2)));
-	prc->right  = prc->left + w;
-	prc->bottom = prc->top  + h;
-
-	rc_forceNP.left		= prc->left;
-	rc_forceNP.right	= prc->right;
-	rc_forceNP.top		= prc->top;
-	rc_forceNP.bottom	= prc->bottom;
 }
 
 void CMainFrame::OnMoving(UINT fwSide, LPRECT pRect)
@@ -1977,9 +1958,11 @@ void CMainFrame::OnMoving(UINT fwSide, LPRECT pRect)
 			rcWork.InflateRect(GetInvisibleBorderSize());
 		}
 
-		RECT rcMonitor = mi.rcMonitor;
-
 		OffsetRect(pRect, cur_pos.x - (pRect->left + snap_x), cur_pos.y - (pRect->top + snap_y));
+
+		const int snap_Margin = GetSystemMetrics(SM_CYCAPTION);
+
+		auto isSnapClose = [&snap_Margin](int a, int b) { return (abs(a - b) < snap_Margin); };
 
 		if (isSnapClose(pRect->left, rcWork.left)) { // left screen snap
 			OffsetRect(pRect, rcWork.left - pRect->left, 0);
@@ -1995,15 +1978,98 @@ void CMainFrame::OnMoving(UINT fwSide, LPRECT pRect)
 		} else if (isSnapClose(rcWork.bottom, pRect->bottom)) { // bottom taskbar snap
 			OffsetRect(pRect, 0, rcWork.bottom - pRect->bottom);
 			m_bWasSnapped = true;
-		} else if (isSnapClose(pRect->bottom, rcMonitor.bottom)) { // bottom screen snap
-			OffsetRect(pRect, 0, rcMonitor.bottom - pRect->bottom);
-			m_bWasSnapped = true;
 		}
 
+	}
+}
+
+void CMainFrame::OnMove(int x, int y)
+{
+	__super::OnMove(x, y);
+
+	//MoveVideoWindow(); // This isn't needed, based on my limited tests. If it is needed then please add a description the scenario(s) where it is needed.
+	m_wndView.Invalidate();
+
+	WINDOWPLACEMENT wp;
+	wp.length = sizeof(wp);
+	GetWindowPlacement(&wp);
+
+	if (!m_bFirstFSAfterLaunchOnFullScreen && !m_bFullScreen
+			&& IsWindowVisible() && wp.flags != WPF_RESTORETOMAXIMIZED && wp.showCmd != SW_SHOWMINIMIZED) {
+
+		CAppSettings& s = AfxGetAppSettings();
+		CRect rect;
+		GetWindowRect(&rect);
+
+		s.ptLastWindowPos = rect.TopLeft();
+
+		if (m_bAudioOnly && IsSomethingLoaded() && s.nAudioWindowMode == 2) {
+			s.szLastWindowSize.cx = rect.Width();
+		} else {
+			s.szLastWindowSize = rect.Size();
+		}
+	}
+
+	if (m_wndToolBar && ::IsWindow(m_wndToolBar.GetSafeHwnd())) {
+		m_wndToolBar.Invalidate();
 	}
 
 	FlyBarSetPos();
 	OSDBarSetPos();
+}
+
+void CMainFrame::OnSizing(UINT nSide, LPRECT pRect)
+{
+	__super::OnSizing(nSide, pRect);
+
+	const CAppSettings& s = AfxGetAppSettings();
+	const bool bCtrl = !!(GetAsyncKeyState(VK_CONTROL) & 0x80000000);
+
+	if (m_eMediaLoadState != MLS_LOADED || m_bFullScreen
+			|| m_iVideoSize == DVS_STRETCH
+			|| (bCtrl == s.bLimitWindowProportions)) {
+		return;
+	}
+
+	const CSize videoSize = GetVideoSize();
+	if (!videoSize.cx || !videoSize.cy) {
+		return;
+	}
+
+	CSize decorationsSize;
+	CRect decorationsRect;
+	CalcControlsSize(decorationsSize);
+	VERIFY(AdjustWindowRectEx(decorationsRect, GetWindowStyle(m_hWnd), IsMainMenuVisible(), GetWindowExStyle(m_hWnd)));
+	decorationsSize += decorationsRect.Size();
+
+	const CSize videoAreaSize(pRect->right - pRect->left - decorationsSize.cx, pRect->bottom - pRect->top - decorationsSize.cy);
+	const bool bWider = videoAreaSize.cy < videoAreaSize.cx;
+
+	// new proportional width and height of the window. only one of these values is used.
+	long w = MulDiv(videoAreaSize.cy, videoSize.cx, videoSize.cy) + decorationsSize.cx;
+	long h = MulDiv(videoAreaSize.cx, videoSize.cy, videoSize.cx) + decorationsSize.cy;
+
+	if (nSide == WMSZ_TOP || nSide == WMSZ_BOTTOM || (!bWider && (nSide == WMSZ_TOPRIGHT || nSide == WMSZ_BOTTOMRIGHT))) {
+		pRect->right = pRect->left + w;
+	}
+	else if (nSide == WMSZ_LEFT || nSide == WMSZ_RIGHT || (bWider && (nSide == WMSZ_BOTTOMLEFT || nSide == WMSZ_BOTTOMRIGHT))) {
+		pRect->bottom = pRect->top + h;
+	}
+	else if (!bWider && (nSide == WMSZ_TOPLEFT || nSide == WMSZ_BOTTOMLEFT)) {
+		pRect->left = pRect->right - w;
+	}
+	else if (bWider && (nSide == WMSZ_TOPLEFT || nSide == WMSZ_TOPRIGHT)) {
+		pRect->top = pRect->bottom - h;
+	}
+
+	FlyBarSetPos();
+	OSDBarSetPos();
+
+#if _DEBUG
+	CString msg;
+	msg.Format(L"W x H = %d x %d", pRect->right - pRect->left - decorationsSize.cx, pRect->bottom - pRect->top - decorationsSize.cy);
+	SetStatusMessage(msg);
+#endif
 }
 
 void CMainFrame::OnSize(UINT nType, int cx, int cy)
@@ -2071,60 +2137,6 @@ void CMainFrame::OnSize(UINT nType, int cx, int cy)
 	}
 }
 
-void CMainFrame::OnSizing(UINT nSide, LPRECT pRect)
-{
-	__super::OnSizing(nSide, pRect);
-
-	const CAppSettings& s = AfxGetAppSettings();
-	const bool bCtrl = !!(GetAsyncKeyState(VK_CONTROL) & 0x80000000);
-
-	if (m_eMediaLoadState != MLS_LOADED || m_bFullScreen
-			|| m_iVideoSize == DVS_STRETCH
-			|| (bCtrl == s.bLimitWindowProportions)) {
-		return;
-	}
-
-	const CSize videoSize = GetVideoSize();
-	if (!videoSize.cx || !videoSize.cy) {
-		return;
-	}
-
-	CSize decorationsSize;
-	CRect decorationsRect;
-	CalcControlsSize(decorationsSize);
-	VERIFY(AdjustWindowRectEx(decorationsRect, GetWindowStyle(m_hWnd), IsMainMenuVisible(), GetWindowExStyle(m_hWnd)));
-	decorationsSize += decorationsRect.Size();
-
-	const CSize videoAreaSize(pRect->right - pRect->left - decorationsSize.cx, pRect->bottom - pRect->top - decorationsSize.cy);
-	const bool bWider = videoAreaSize.cy < videoAreaSize.cx;
-
-	// new proportional width and height of the window. only one of these values is used.
-	long w = MulDiv(videoAreaSize.cy, videoSize.cx, videoSize.cy) + decorationsSize.cx;
-	long h = MulDiv(videoAreaSize.cx, videoSize.cy, videoSize.cx) + decorationsSize.cy;
-
-	if (nSide == WMSZ_TOP || nSide == WMSZ_BOTTOM || (!bWider && (nSide == WMSZ_TOPRIGHT || nSide == WMSZ_BOTTOMRIGHT))) {
-		pRect->right = pRect->left + w;
-	}
-	else if (nSide == WMSZ_LEFT || nSide == WMSZ_RIGHT || (bWider && (nSide == WMSZ_BOTTOMLEFT || nSide == WMSZ_BOTTOMRIGHT))) {
-		pRect->bottom = pRect->top + h;
-	}
-	else if (!bWider && (nSide == WMSZ_TOPLEFT || nSide == WMSZ_BOTTOMLEFT)) {
-		pRect->left = pRect->right - w;
-	}
-	else if (bWider && (nSide == WMSZ_TOPLEFT || nSide == WMSZ_TOPRIGHT)) {
-		pRect->top = pRect->bottom - h;
-	}
-
-	FlyBarSetPos();
-	OSDBarSetPos();
-
-#if _DEBUG
-	CString msg;
-	msg.Format(L"W x H = %d x %d", pRect->right - pRect->left - decorationsSize.cx, pRect->bottom - pRect->top - decorationsSize.cy);
-	SetStatusMessage(msg);
-#endif
-}
-
 void CMainFrame::OnDisplayChange() // untested, not sure if it's working...
 {
 	DLog(L"CMainFrame::OnDisplayChange() : start");
@@ -2142,15 +2154,15 @@ void CMainFrame::OnDisplayChange() // untested, not sure if it's working...
 	if (m_bFullScreen || IsD3DFullScreenMode()) {
 		CWnd* cwnd = m_bFullScreen ? this : static_cast<CWnd*>(m_pFullscreenWnd);
 
-		MONITORINFO MonitorInfo = { sizeof(MonitorInfo) };
 		HMONITOR hMonitor = MonitorFromWindow(cwnd->m_hWnd, MONITOR_DEFAULTTONULL);
-		if (GetMonitorInfoW(hMonitor, &MonitorInfo)) {
-			CRect MonitorRect = CRect(MonitorInfo.rcMonitor);
+		MONITORINFO mi;
+		mi.cbSize = sizeof(mi);
+		if (GetMonitorInfoW(hMonitor, &mi)) {
 			cwnd->SetWindowPos(nullptr,
-							   MonitorRect.left,
-							   MonitorRect.top,
-							   MonitorRect.Width(),
-							   MonitorRect.Height(),
+							   mi.rcMonitor.left,
+							   mi.rcMonitor.top,
+							   mi.rcMonitor.right - mi.rcMonitor.left,
+							   mi.rcMonitor.bottom - mi.rcMonitor.top,
 							   SWP_NOZORDER);
 			MoveVideoWindow();
 		}
@@ -2163,13 +2175,14 @@ void CMainFrame::OnWindowPosChanging(WINDOWPOS* lpwndpos)
 {
 	if (m_bFullScreen && !(lpwndpos->flags & SWP_NOMOVE)) {
 		const HMONITOR hm = MonitorFromPoint(CPoint(lpwndpos->x, lpwndpos->y), MONITOR_DEFAULTTONULL);
-		MONITORINFO mi = { sizeof(mi) };
+		MONITORINFO mi;
+		mi.cbSize = sizeof(mi);
 		if (GetMonitorInfoW(hm, &mi)) {
-			lpwndpos->flags &= ~SWP_NOSIZE;
+			lpwndpos->x  = mi.rcMonitor.left;
+			lpwndpos->y  = mi.rcMonitor.top;
 			lpwndpos->cx = mi.rcMonitor.right - mi.rcMonitor.left;
 			lpwndpos->cy = mi.rcMonitor.bottom - mi.rcMonitor.top;
-			lpwndpos->x = mi.rcMonitor.left;
-			lpwndpos->y = mi.rcMonitor.top;
+			lpwndpos->flags &= ~SWP_NOSIZE;
 		}
 	}
 
@@ -2253,9 +2266,11 @@ LRESULT CMainFrame::OnDwmCompositionChanged(WPARAM wParam, LPARAM lParam)
 
 void CMainFrame::OnSysCommand(UINT nID, LPARAM lParam)
 {
+	auto fs = GetMediaState();
+
 	// Only stop screensaver if video playing; allow for audio only
-	if ((GetMediaState() == State_Running && !m_bAudioOnly) && (((nID & 0xFFF0) == SC_SCREENSAVE) || ((nID & 0xFFF0) == SC_MONITORPOWER))) {
-		DLog(L"SC_SCREENSAVE, nID = %d, lParam = %d", nID, lParam);
+	if ((fs == State_Running && !m_bAudioOnly) && (((nID & 0xFFF0) == SC_SCREENSAVE) || ((nID & 0xFFF0) == SC_MONITORPOWER))) {
+		DLog(L"SC_SCREENSAVE, nID = %u, lParam = %Id", nID, lParam);
 		return;
 	} else if ((nID & 0xFFF0) == SC_MINIMIZE && m_bTrayIcon) {
 		if (m_wndFlyBar && m_wndFlyBar.IsWindowVisible()) {
@@ -2270,6 +2285,14 @@ void CMainFrame::OnSysCommand(UINT nID, LPARAM lParam)
 			}
 		}
 		ShowWindow(SW_HIDE);
+
+		if (AfxGetAppSettings().bPauseMinimizedVideo
+				&& m_eMediaLoadState == MLS_LOADED
+				&& fs == State_Running) {
+			m_bWasPausedOnMinimizedVideo = true;
+			SendMessageW(WM_COMMAND, ID_PLAY_PAUSE);
+		}
+
 		return;
 	} else if ((nID & 0xFFF0) == SC_MINIMIZE) {
 		if (IsSomethingLoaded() && m_bAudioOnly && m_pfnDwmSetIconicLivePreviewBitmap) {
@@ -2369,7 +2392,7 @@ void CMainFrame::OnActivateApp(BOOL bActive, DWORD dwThreadID)
 					HMODULE hModule;
 					DWORD cbNeeded;
 
-					if (EnumProcessModules(hProcess, &hModule, sizeof(hModule), &cbNeeded)) {
+					if (EnumProcessModulesEx(hProcess, &hModule, sizeof(hModule), &cbNeeded, LIST_MODULES_DEFAULT)) {
 						module.ReleaseBufferSetLength(GetModuleFileNameExW(hProcess, hModule, module.GetBuffer(MAX_PATH), MAX_PATH));
 					}
 
@@ -2398,8 +2421,9 @@ LRESULT CMainFrame::OnAppCommand(WPARAM wParam, LPARAM lParam)
 	UINT uDevice = GET_DEVICE_LPARAM(lParam);
 
 	if (uDevice != FAPPCOMMAND_OEM ||
-			cmd == APPCOMMAND_MEDIA_PLAY || cmd == APPCOMMAND_MEDIA_PAUSE || cmd == APPCOMMAND_MEDIA_CHANNEL_UP ||
-			cmd == APPCOMMAND_MEDIA_CHANNEL_DOWN || cmd == APPCOMMAND_MEDIA_RECORD ||
+			cmd == APPCOMMAND_MEDIA_PLAY || cmd == APPCOMMAND_MEDIA_PAUSE ||
+			cmd == APPCOMMAND_MEDIA_CHANNEL_UP || cmd == APPCOMMAND_MEDIA_CHANNEL_DOWN ||
+			cmd == APPCOMMAND_MEDIA_RECORD ||
 			cmd == APPCOMMAND_MEDIA_FAST_FORWARD || cmd == APPCOMMAND_MEDIA_REWIND ) {
 		const CAppSettings& s = AfxGetAppSettings();
 
@@ -3003,6 +3027,18 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 				m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_SUBTITLES), Subtitles);
 			}
 		break;
+		case TIMER_MOUSE_LEFT_LONGPRESS_SPEED: {
+			KillTimer(TIMER_MOUSE_LEFT_LONGPRESS_SPEED);
+			if (m_bLeftLongPressSpeedCandidate) {
+				m_bLeftLongPressSpeedCandidate = false;
+				if ((GetKeyState(VK_LBUTTON) & 0x8000) && IsLeftLongPressSpeedAvailable(0)) {
+					m_leftLongPressSpeedPreviousRate = m_PlaybackRate;
+					m_bLeftLongPressSpeedActive = true;
+					SetPlayingRate((double)s.nMouseLeftLongPressSpeedRate);
+				}
+			}
+		}
+		break;
 		case TIMER_STATUSERASER: {
 			KillTimer(TIMER_STATUSERASER);
 			m_playingmsg.Empty();
@@ -3010,8 +3046,6 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 		break;
 		case TIMER_DM_AUTOCHANGING: {
 			KillTimer(TIMER_DM_AUTOCHANGING);
-
-			ASSERT(GetMediaState() != State_Stopped);
 			OnPlayPlay();
 		}
 		break;
@@ -3028,8 +3062,13 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 bool CMainFrame::DoAfterPlaybackEvent()
 {
 	const CAppSettings& s = AfxGetAppSettings();
-
 	bool bExit = (s.nCLSwitches & CLSW_CLOSE) || s.fExitAfterPlayback;
+
+	auto ExitFullScreen = [&] {
+		if ((m_bFullScreen || IsD3DFullScreenMode()) && s.fExitFullScreenAtTheEnd) {
+			OnViewFullscreen();
+		}
+	};
 
 	if (s.nCLSwitches & CLSW_STANDBY) {
 		SetPrivilege(SE_SHUTDOWN_NAME);
@@ -3058,7 +3097,13 @@ bool CMainFrame::DoAfterPlaybackEvent()
 	if (bExit) {
 		SendMessageW(WM_COMMAND, ID_FILE_EXIT);
 	} else if (s.bCloseFileAfterPlayback) {
+		ExitFullScreen();
 		SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+		return true;
+	} else if (s.bCloseFileAfterPlaybackAndMinimize) {
+		ExitFullScreen();
+		SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+		ShowWindow(SW_MINIMIZE);
 		return true;
 	}
 
@@ -3179,7 +3224,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
 				DLog(L"OnGraphNotify: EC_ERRORABORT -> hr = %08x", (HRESULT)evParam1);
 				break;
 			case EC_BUFFERING_DATA:
-				DLog(L"OnGraphNotify: EC_BUFFERING_DATA -> %d, %d", evParam1, evParam2);
+				DLog(L"OnGraphNotify: EC_BUFFERING_DATA -> %Id, %Id", evParam1, evParam2);
 
 				m_bBuffering = ((HRESULT)evParam1 != S_OK);
 				break;
@@ -3189,6 +3234,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
 				}
 				// No break here. Need to check and reset m_fFrameSteppingActive.
 				// This is necessary in cases where the video ends earlier than other tracks.
+				[[fallthrough]];
 			case EC_STEP_COMPLETE:
 				if (m_bFrameSteppingActive) {
 					m_nStepForwardCount++;
@@ -3429,7 +3475,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
 				break;
 			case EC_DVD_ERROR:
 				if (m_pDVDC) {
-					DLog(L"OnGraphNotify: EC_DVD_ERROR -> %d, %d", evParam1, evParam2);
+					DLog(L"OnGraphNotify: EC_DVD_ERROR -> %Id, %Id", evParam1, evParam2);
 
 					CString err;
 
@@ -3471,7 +3517,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
 				break;
 			case EC_DVD_WARNING:
 				if (m_pDVDC) {
-					DLog(L"OnGraphNotify: EC_DVD_WARNING -> %d, %d", evParam1, evParam2);
+					DLog(L"OnGraphNotify: EC_DVD_WARNING -> %Id, %Id", evParam1, evParam2);
 				}
 				break;
 			case EC_VIDEO_SIZE_CHANGED: {
@@ -3568,9 +3614,9 @@ LRESULT CMainFrame::OnResetDevice(WPARAM wParam, LPARAM lParam)
 	m_pMC->GetState(0, &fs);
 	if (fs == State_Running) {
 		if (GetPlaybackMode() != PM_CAPTURE) {
-			m_pMC->Pause();
+			Pause();
 		} else {
-			m_pMC->Stop(); // Capture mode doesn't support pause
+			Stop(); // Capture mode doesn't support pause
 		}
 	}
 
@@ -3595,7 +3641,7 @@ LRESULT CMainFrame::OnResetDevice(WPARAM wParam, LPARAM lParam)
 	*/
 
 	if (fs == State_Running) {
-		m_pMC->Run();
+		Run();
 	}
 
 	DLog(L"CMainFrame::OnResetDevice() : end");
@@ -3712,6 +3758,73 @@ BOOL CMainFrame::MouseMessage(UINT id, UINT nFlags, CPoint point)
 	return FALSE;
 }
 
+bool CMainFrame::IsLeftLongPressSpeedAvailable(UINT nFlags) const
+{
+	const CAppSettings& s = AfxGetAppSettings();
+	if (!s.bMouseLeftLongPressSpeed || m_eMediaLoadState != MLS_LOADED || m_bIsLiveOnline) {
+		return false;
+	}
+
+	if (GetPlaybackMode() != PM_FILE && GetPlaybackMode() != PM_DVD) {
+		return false;
+	}
+
+	return !(nFlags & (MK_CONTROL | MK_SHIFT | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2));
+}
+
+void CMainFrame::BeginLeftLongPressSpeed(UINT nFlags, CPoint point)
+{
+	CancelLeftLongPressSpeed(false);
+	m_bLeftLongPressSpeedDelayedClick = false;
+
+	if (!IsLeftLongPressSpeedAvailable(nFlags)) {
+		return;
+	}
+
+	m_bLeftLongPressSpeedCandidate = true;
+	m_leftLongPressSpeedPoint = point;
+
+	SetTimer(TIMER_MOUSE_LEFT_LONGPRESS_SPEED, AfxGetAppSettings().nMouseLeftLongPressSpeedDelay, nullptr);
+}
+
+bool CMainFrame::CancelLeftLongPressSpeed(bool bRestoreRate)
+{
+	const bool bWasActive = m_bLeftLongPressSpeedActive;
+
+	if (m_bLeftLongPressSpeedCandidate) {
+		KillTimer(TIMER_MOUSE_LEFT_LONGPRESS_SPEED);
+	}
+
+	m_bLeftLongPressSpeedCandidate = false;
+	m_bLeftLongPressSpeedActive = false;
+
+	if (bWasActive && bRestoreRate) {
+		HRESULT hr = E_FAIL;
+		if (GetPlaybackMode() == PM_FILE) {
+			if (m_pMS) {
+				hr = m_pMS->SetRate(m_leftLongPressSpeedPreviousRate);
+			}
+		} else if (GetPlaybackMode() == PM_DVD) {
+			if (m_pDVDC) {
+				if (m_leftLongPressSpeedPreviousRate > 0) {
+					hr = m_pDVDC->PlayForwards(m_leftLongPressSpeedPreviousRate, DVD_CMD_FLAG_Block, nullptr);
+				} else {
+					hr = m_pDVDC->PlayBackwards(-m_leftLongPressSpeedPreviousRate, DVD_CMD_FLAG_Block, nullptr);
+				}
+			}
+		}
+
+		if (SUCCEEDED(hr)) {
+			m_PlaybackRate = m_leftLongPressSpeedPreviousRate;
+			CString strODSMessage;
+			strODSMessage.Format(ResStr(IDS_OSD_SPEED), Rate2String(m_PlaybackRate));
+			m_OSD.DisplayMessage(OSD_TOPRIGHT, strODSMessage);
+		}
+	}
+
+	return bWasActive;
+}
+
 void CMainFrame::OnLButtonDown(UINT nFlags, CPoint point)
 {
 	if (m_bIsMPCVRExclusiveMode && m_OSD.OnLButtonDown(nFlags, point)) {
@@ -3732,11 +3845,16 @@ void CMainFrame::OnLButtonDown(UINT nFlags, CPoint point)
 	}
 
 	m_bLeftMouseDown = TRUE;
+	BeginLeftLongPressSpeed(nFlags, point);
 
 	if (m_bFullScreen || CursorOnD3DFullScreenWindow()) {
 		if (AssignedMouseToCmd(MOUSE_CLICK_LEFT, 0)) {
-			m_bLeftMouseDownFullScreen = TRUE;
-			MouseMessage(MOUSE_CLICK_LEFT, nFlags, point);
+			if (m_bLeftLongPressSpeedCandidate) {
+				m_bLeftLongPressSpeedDelayedClick = true;
+			} else {
+				m_bLeftMouseDownFullScreen = TRUE;
+				MouseMessage(MOUSE_CLICK_LEFT, nFlags, point);
+			}
 		}
 		return;
 	}
@@ -3754,7 +3872,14 @@ void CMainFrame::OnLButtonUp(UINT nFlags, CPoint point)
 {
 	m_bWaitingRButtonUp = false;
 
+	const bool bLongPressSpeedConsumed = CancelLeftLongPressSpeed(true);
+	const bool bDelayedLeftClick = m_bLeftLongPressSpeedDelayedClick;
+	m_bLeftLongPressSpeedDelayedClick = false;
+
 	if (m_bIsMPCVRExclusiveMode && m_OSD.OnLButtonUp(nFlags, point)) {
+		if (bLongPressSpeedConsumed) {
+			m_bLeftMouseDown = FALSE;
+		}
 		return;
 	}
 
@@ -3772,7 +3897,20 @@ void CMainFrame::OnLButtonUp(UINT nFlags, CPoint point)
 		return;
 	}
 
+	if (bDelayedLeftClick) {
+		m_bLeftMouseDown = FALSE;
+		if (!bLongPressSpeedConsumed) {
+			MouseMessage(MOUSE_CLICK_LEFT, nFlags, point);
+		}
+		return;
+	}
+
 	if (!m_bLeftMouseDown) {
+		return;
+	}
+
+	if (bLongPressSpeedConsumed) {
+		m_bLeftMouseDown = FALSE;
 		return;
 	}
 
@@ -3786,6 +3924,9 @@ void CMainFrame::OnLButtonUp(UINT nFlags, CPoint point)
 
 void CMainFrame::OnLButtonDblClk(UINT nFlags, CPoint point)
 {
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
+
 	if (m_bLeftMouseDown) {
 		MouseMessage(MOUSE_CLICK_LEFT, nFlags, point);
 		m_bLeftMouseDown = FALSE;
@@ -3798,6 +3939,8 @@ void CMainFrame::OnLButtonDblClk(UINT nFlags, CPoint point)
 
 void CMainFrame::OnMButtonDown(UINT nFlags, CPoint point)
 {
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
 	SendMessageW(WM_CANCELMODE);
 	__super::OnMButtonDown(nFlags, point);
 }
@@ -3813,6 +3956,8 @@ void CMainFrame::OnMButtonUp(UINT nFlags, CPoint point)
 
 void CMainFrame::OnRButtonDown(UINT nFlags, CPoint point)
 {
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
 	m_bWaitingRButtonUp = true;
 
 	__super::OnRButtonDown(nFlags, point);
@@ -3834,6 +3979,8 @@ void CMainFrame::OnRButtonUp(UINT nFlags, CPoint point)
 
 LRESULT CMainFrame::OnXButtonDown(WPARAM wParam, LPARAM lParam)
 {
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
 	SendMessageW(WM_CANCELMODE);
 	return FALSE;
 }
@@ -3850,6 +3997,8 @@ LRESULT CMainFrame::OnXButtonUp(WPARAM wParam, LPARAM lParam)
 BOOL CMainFrame::OnMouseWheel(UINT nFlags, short zDelta, CPoint point)
 {
 	m_bWaitingRButtonUp = false;
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
 
 	if (m_wndPreView.IsWindowVisible()) {
 
@@ -3876,6 +4025,8 @@ BOOL CMainFrame::OnMouseWheel(UINT nFlags, short zDelta, CPoint point)
 void CMainFrame::OnMouseHWheel(UINT nFlags, short zDelta, CPoint pt)
 {
 	m_bWaitingRButtonUp = false;
+	CancelLeftLongPressSpeed(true);
+	m_bLeftLongPressSpeedDelayedClick = false;
 
 	if (zDelta) {
 		ScreenToClient(&pt);
@@ -3901,6 +4052,12 @@ void CMainFrame::OnMouseMove(UINT nFlags, CPoint point)
 		return DiffDelta(a.x, b.x, ::GetSystemMetrics(SM_CXDRAG)) || DiffDelta(a.y, b.y, ::GetSystemMetrics(SM_CYDRAG));
 	};
 
+	if ((m_bLeftLongPressSpeedCandidate || m_bLeftLongPressSpeedActive) && DragDetect(m_leftLongPressSpeedPoint, point)) {
+		CancelLeftLongPressSpeed(true);
+		m_bLeftLongPressSpeedDelayedClick = false;
+		m_bLeftMouseDown = FALSE;
+	}
+
 	if (m_bBeginCapture && DragDetect(m_beginCapturePoint, point)) {
 		m_bBeginCapture = false;
 		m_bLeftMouseDown = FALSE;
@@ -3908,7 +4065,9 @@ void CMainFrame::OnMouseMove(UINT nFlags, CPoint point)
 
 		if (s.iCaptionMenuMode == MODE_BORDERLESS) {
 			WINDOWPLACEMENT wp;
+			wp.length = sizeof(wp);
 			GetWindowPlacement(&wp);
+
 			if (wp.showCmd == SW_SHOWMAXIMIZED) {
 				SendMessageW(WM_SYSCOMMAND, SC_RESTORE, -1);
 				RECT r;
@@ -3926,12 +4085,16 @@ void CMainFrame::OnMouseMove(UINT nFlags, CPoint point)
 		m_wndView.MapWindowPoints(this, &vid_rect);
 
 		CPoint vp = point - vid_rect.TopLeft();
-		ULONG pulButtonIndex;
+		ULONG ulButtonIndex;
+
+		HRESULT hr = m_pDVDI->GetButtonAtPosition(vp, &ulButtonIndex);
+		if (SUCCEEDED(hr)) {
+			m_pDVDC->SelectButton(ulButtonIndex);
+		}
 
 		if (!m_bHideCursor) {
-			SetCursor(LoadCursorW(nullptr, SUCCEEDED(m_pDVDI->GetButtonAtPosition(vp, &pulButtonIndex)) ? IDC_HAND : IDC_ARROW));
+			SetCursor(LoadCursorW(nullptr, SUCCEEDED(hr) ? IDC_HAND : IDC_ARROW));
 		}
-		m_pDVDC->SelectAtPosition(vp);
 	}
 
 	if (m_lastMouseMove != point) {
@@ -4449,37 +4612,6 @@ void CMainFrame::OnFilePostOpenMedia(std::unique_ptr<OpenMediaData>& pOMD)
 
 	m_wndPlaylistBar.SetCurValid(true);
 
-	if (m_youtubeFields.title.IsEmpty()) {
-		if (CComQIPtr<IBaseFilter> pBF = FindFilter(CLSID_3DYDYoutubeSource, m_pGB)) {
-			if (CComQIPtr<IAMMediaContent, &IID_IAMMediaContent> pAMMC = pBF.p) {
-				CComBSTR bstr;
-				if (SUCCEEDED(pAMMC->get_Title(&bstr)) && bstr.Length()) {
-					m_youtubeFields.title = bstr;
-
-					CString ext = L".mp4";
-					BeginEnumPins(pBF, pEP, pPin) {
-						PIN_DIRECTION dir;
-						if (SUCCEEDED(pPin->QueryDirection(&dir)) && dir == PINDIR_OUTPUT) {
-							CMediaType mt;
-							if (SUCCEEDED(pPin->ConnectionMediaType(&mt)) && mt.subtype != MEDIASUBTYPE_NULL) {
-								if (mt.subtype == MEDIASUBTYPE_Matroska) {
-									ext = L".webm";
-								} else if (mt.subtype == MEDIASUBTYPE_FLV) {
-									ext = L".flv";
-								}
-							}
-							break;
-						}
-					}
-					EndEnumPins;
-
-					m_youtubeFields.fname =  m_youtubeFields.title + ext;
-					FixFilename(m_youtubeFields.fname);
-				}
-			}
-		}
-	}
-
 	// Waffs : PnS command line
 	if (!s.strPnSPreset.IsEmpty()) {
 		for (int i = 0; i < s.m_pnspresets.GetCount(); i++) {
@@ -4976,7 +5108,11 @@ void CMainFrame::OnStreamSub(UINT nID)
 					CString	strMessage;
 
 					if (iSelected < (nLangs - 1)) {
-						m_pDVS->put_SelectedLanguage(iSelected);
+						if (CComQIPtr<IAMStreamSelect> pSSDVS = m_pDVS.p) {
+							pSSDVS->Enable(iSelected + 1, AMSTREAMSELECTENABLE_ENABLE);
+						} else {
+							m_pDVS->put_SelectedLanguage(iSelected);
+						}
 						m_pDVS->get_LanguageName(iSelected, &pName);
 
 						strMessage.Format(ResStr(IDS_SUBTITLE_STREAM), pName);
@@ -5024,7 +5160,11 @@ void CMainFrame::OnStreamSub(UINT nID)
 				int iSelected = 0;
 				m_pDVS->get_SelectedLanguage(&iSelected);
 				iSelected = (iSelected + (nID == 0 ? 1 : nLangs - 1)) % nLangs;
-				m_pDVS->put_SelectedLanguage(iSelected);
+				if (CComQIPtr<IAMStreamSelect> pSSDVS = m_pDVS.p) {
+					pSSDVS->Enable(iSelected + 1, AMSTREAMSELECTENABLE_ENABLE);
+				} else {
+					m_pDVS->put_SelectedLanguage(iSelected);
+				}
 
 				WCHAR* pName = nullptr;
 				m_pDVS->get_LanguageName(iSelected, &pName);
@@ -5646,15 +5786,48 @@ LRESULT CMainFrame::OnRestore(WPARAM wParam, LPARAM lParam)
 {
 	if (m_bTrayIcon) {
 		if (!IsWindowVisible()) {
+			// Rebuild the frame/view layout before exposing the hidden window.
+			RecalcLayout();
+
+			// Keep the frame compositor-cloaked on Windows 8+ until its final child
+			// layout and renderer destination have been painted.
+			bool bCloakedForRestore = false;
+			if (SysVersion::IsWin8orLater()) {
+				const BOOL bCloak = TRUE;
+				bCloakedForRestore = SUCCEEDED(DwmSetWindowAttribute(
+					m_hWnd, DWMWA_CLOAK, &bCloak, sizeof(bCloak)));
+			}
+
 			ShowWindow(SW_SHOW);
+
+			// Showing the frame can change the effective client metrics.
+			RecalcLayout();
+			MoveVideoWindow(false, true);
+			RepaintVideo(true);
+			RedrawWindow(nullptr, nullptr,
+				RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW);
+
+			if (bCloakedForRestore) {
+				// Present only the completed frame, never the intermediate restore state.
+				DwmFlush();
+				const BOOL bCloak = FALSE;
+				DwmSetWindowAttribute(m_hWnd, DWMWA_CLOAK, &bCloak, sizeof(bCloak));
+			}
+
 			CreateThumbnailToolbar();
-			MoveVideoWindow();
 			SetForegroundWindow();
 
 			for (const auto& pDockingBar : m_dockingbarsVisible) {
 				ShowControlBar(pDockingBar, TRUE, FALSE);
 			}
 			m_dockingbarsVisible.clear();
+
+			if (m_bWasPausedOnMinimizedVideo) {
+				if (m_eMediaLoadState == MLS_LOADED) {
+					SendMessageW(WM_COMMAND, ID_PLAY_PLAY);
+				}
+				m_bWasPausedOnMinimizedVideo = false;
+			}
 		} else {
 			SetForegroundWindow();
 		}
@@ -5998,124 +6171,137 @@ void CMainFrame::OnFileSaveAs()
 		return;
 	}
 
+	CStringW srcPath = m_PlaybackInfo.RenderedPath;
+	CStringW dstFilename;
 	CStringW ext;
-	CStringW ext_list;
-	CStringW in = m_strPlaybackRenderedPath;
-	CStringW out = in;
 
-	if (!m_youtubeFields.fname.IsEmpty()) {
-		out = GetAltFileName();
-		ext = GetFileExt(out).MakeLower();
-	} else {
-		if (!::PathIsURLW(out)) {
-			ext = GetFileExt(out).MakeLower();
-			out = GetFileName(out);
+	if (CComQIPtr<IBaseFilter> pBF = FindFilter(CLSID_3DYDYoutubeSource, m_pGB)) {
+		if (CComQIPtr<IAMMediaContent, &IID_IAMMediaContent> pAMMC = pBF.p) {
+			CComBSTR bstr;
+			if (SUCCEEDED(pAMMC->get_Title(&bstr)) && bstr.Length()) {
+				dstFilename = bstr;
+
+				ext = L".mp4";
+				BeginEnumPins(pBF, pEP, pPin) {
+					PIN_DIRECTION dir;
+					if (SUCCEEDED(pPin->QueryDirection(&dir)) && dir == PINDIR_OUTPUT) {
+						CMediaType mt;
+						if (SUCCEEDED(pPin->ConnectionMediaType(&mt)) && mt.subtype != MEDIASUBTYPE_NULL) {
+							if (mt.subtype == MEDIASUBTYPE_Matroska) {
+								ext = L".webm";
+							} else if (mt.subtype == MEDIASUBTYPE_FLV) {
+								ext = L".flv";
+							}
+						}
+						break;
+					}
+				}
+				EndEnumPins;
+
+				dstFilename.Append(ext);
+				FixFilename(dstFilename);
+			}
+		}
+	}
+	else if (m_YtDlp.GetFormatsCount()) {
+		dstFilename = m_YtDlp.GetFilename();
+		ext = GetFileExt(dstFilename).MakeLower();
+	}
+	else {
+		if (!::PathIsURLW(srcPath)) {
+			ext = GetFileExt(srcPath).MakeLower();
+			dstFilename = GetFileName(srcPath);
 			if (ext == L".cda") {
-				RenameFileExt(out, L".wav");
+				RenameFileExt(dstFilename, L".wav");
 			} else if (ext == L".ifo") {
-				RenameFileExt(out, L".vob");
+				RenameFileExt(dstFilename, L".vob");
 			}
 		} else {
-			CString fname = L"streaming_saved";
+			dstFilename = L"streaming_saved";
 
-			CUrlParser urlParser(out.GetString());
+			CUrlParser urlParser(srcPath.GetString());
 			if (urlParser.GetUrlPathLength() > 1) {
-				fname = urlParser.GetUrlPath();
+				dstFilename = urlParser.GetUrlPath();
+				dstFilename = dstFilename.Mid(dstFilename.ReverseFind('/') + 1);
+				FixFilename(dstFilename);
 			}
 
-			out = fname.Mid(fname.ReverseFind('/') + 1);
-			FixFilename(out);
-
-			if (GetFileExt(out).IsEmpty()) {
+			if (GetFileExt(dstFilename).IsEmpty()) {
 				ext = L".ts";
-				out += ext;
+				dstFilename += ext;
 			}
 		}
 	}
 
-	if (!ext.IsEmpty()) {
+	if (dstFilename.IsEmpty()) {
+		ASSERT(0);
+		return;
+	}
+
+	CAppSettings& s = AfxGetAppSettings();
+	CString ffmpegpath;
+
+	CStringW ext_list;
+	if (ext.GetLength()) {
 		CMediaFormatCategory* mfc = AfxGetAppSettings().m_Formats.FindMediaByExt(ext);
 		if (mfc) {
 			ext_list.Format(L"%s|*%s|", mfc->GetDescription(), ext);
 		} else {
 			ext_list.Format(L"Media (*%s)|*%s|", ext, ext);
 		}
-	}
-	ext_list.Append(ResStr(IDS_AG_ALLFILES) + L" (*.*)|*.*||");
 
-	CSaveFileDialog fd(ext.GetLength() ? ext.GetString() : nullptr, out,
-				   OFN_EXPLORER | OFN_ENABLESIZING | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_DONTADDTORECENT,
-				   ext_list, GetModalParent());
+		const UINT ytFilesCount = m_YtDlp.GetFilesCount();
+		if (ytFilesCount) {
+			ext_list.AppendChar('|');
+			if (ytFilesCount >= 2) {
+				ffmpegpath = GetFullExePath(s.strFFmpegExePath, true);
+			}
+		} else {
+			ext_list.Append(ResStr(IDS_AG_ALLFILES) + L" (*.*)|*.*||");
+		}
+	}
+
+	CSaveFFmpegDialog fd(ffmpegpath.GetLength(), s.bFFmpegMerge,
+		ext.GetLength() ? ext.GetString() : nullptr, dstFilename,
+		ext_list, GetModalParent());
 
 	if (fd.DoModal() != IDOK) {
 		return;
 	}
-	CStringW savedFileName(fd.GetPathName());
-	if (in.CompareNoCase(savedFileName) == 0) {
+
+	s.bFFmpegMerge = fd.m_bMuxFFmpeg;
+	if (!s.bFFmpegMerge) {
+		ffmpegpath.Empty();
+	}
+
+	CStringW savedPath(fd.GetPathName());
+
+	if (srcPath.CompareNoCase(savedPath) == 0) {
 		return;
 	}
 
-	if (ext.GetLength() && GetFileExt(savedFileName).IsEmpty()) {
-		savedFileName.Append(ext);
+	if (ext.GetLength() && GetFileExt(savedPath).IsEmpty()) {
+		savedPath.Append(ext);
 	}
 
 	OAFilterState fs = State_Stopped;
 	m_pMC->GetState(0, &fs);
 
 	if (fs == State_Running) {
-		m_pMC->Pause();
-	}
-
-	const CAppSettings& s = AfxGetAppSettings();
-	std::list<CSaveTaskDlg::SaveItem_t> saveItems;
-	CString ffmpegpath;
-
-	if (m_youtubeFields.fname.GetLength()) {
-		if (m_bAudioOnly) {
-			saveItems.emplace_back('a', in, GetAltFileName(), "");
-			if (ext == L".m4a" || ext == L".mka") {
-				auto thumbnail_ext = m_youtubeFields.thumbnailUrl.Mid(m_youtubeFields.thumbnailUrl.ReverseFind('.')).MakeLower();
-				if (thumbnail_ext == L".jpg" || thumbnail_ext == L".webp") {
-					saveItems.emplace_back('t', m_youtubeFields.thumbnailUrl, thumbnail_ext, "");
-					ffmpegpath = GetFullExePath(s.strFFmpegExePath, true);
-				}
-			}
-		}
-		else {
-			saveItems.emplace_back('v', in, GetAltFileName(), "");
-
-			const auto pFileData = dynamic_cast<OpenFileData*>(m_lastOMD.get());
-			if (pFileData) {
-				if (pFileData->auds.size()) {
-					for (const auto& aud : pFileData->auds) {
-						saveItems.emplace_back('a', aud.GetPath(), aud.GetTitle(), "");
-					}
-					ffmpegpath = GetFullExePath(s.strFFmpegExePath, true);
-				}
-
-				for (const auto& sub : pFileData->subs) {
-					if (sub.GetPath().Find(L"fmt=vtt") > 0) {
-						saveItems.emplace_back('s', sub.GetPath(), sub.GetTitle(), sub.GetLang());
-					}
-				}
-			}
-		}
-	}
-	else {
-		saveItems.emplace_back(0, in, in, "");
+		Pause();
 	}
 
 	HRESULT hr = S_OK;
-	CSaveTaskDlg save_dlg(saveItems, savedFileName, hr);
+	CSaveTaskDlg save_dlg(srcPath, savedPath, m_YtDlp, hr);
 
 	if (SUCCEEDED(hr)) {
 		save_dlg.SetFFmpegPath(ffmpegpath);
-		save_dlg.SetLangDefault(CStringA(s.strYoutubeAudioLang));
+		save_dlg.SetLangDefault(CStringA(s.strYdlAudioLang));
 		save_dlg.DoModal();
 	}
 
 	if (fs == State_Running) {
-		m_pMC->Run();
+		Run();
 	}
 }
 
@@ -6246,7 +6432,7 @@ HRESULT CMainFrame::GetCurrentFrame(CSimpleBlock<BYTE>& dib, CString& errmsg)
 	}
 
 	if (fs == State_Running && !m_pCAP) {
-		m_pMC->Pause();
+		Pause();
 		GetMediaState(); // wait for completion of the pause command
 	}
 
@@ -6280,7 +6466,7 @@ HRESULT CMainFrame::GetCurrentFrame(CSimpleBlock<BYTE>& dib, CString& errmsg)
 	}
 
 	if (fs == State_Running && GetMediaState() != State_Running) {
-		m_pMC->Run();
+		Run();
 	}
 
 	return hr;
@@ -6522,8 +6708,8 @@ CStringW CMainFrame::CreateSnapShotFileName()
 	CStringW filename = L"snapshot";
 
 	if (GetPlaybackMode() == PM_FILE) {
-		if (m_youtubeFields.fname.GetLength()) {
-			filename = GetAltFileName();
+		if (m_YtDlp.GetFormatsCount()) {
+			filename = m_YtDlp.GetFilename();
 		}else {
 			filename = GetFileName(GetCurFileName());
 			FixFilename(filename); // need for URLs
@@ -6634,8 +6820,8 @@ void CMainFrame::OnFileSaveThumbnails()
 	CStringW prefix = L"thumbs";
 	if (GetPlaybackMode() == PM_FILE) {
 		CString path = GetFileName(GetCurFileName());
-		if (!m_youtubeFields.fname.IsEmpty()) {
-			path = GetAltFileName();
+		if (m_YtDlp.GetFormatsCount()) {
+			path = m_YtDlp.GetFilename();
 		}
 
 		prefix.Format(L"%s_thumbs", path);
@@ -6909,7 +7095,7 @@ void CMainFrame::OnFileProperties()
 
 	std::list<CString> files;
 	if (GetPlaybackMode() == PM_FILE) {
-		if (m_youtubeFields.fname.GetLength()) {
+		if (m_YtDlp.GetFormatsCount()) {
 			files.emplace_back(m_wndPlaylistBar.GetCurFileName());
 		}
 		else {
@@ -6926,7 +7112,7 @@ void CMainFrame::OnFileProperties()
 
 			if (files.empty()) {
 				ASSERT(0);
-				files.emplace_back(m_strPlaybackRenderedPath);
+				files.emplace_back(m_PlaybackInfo.RenderedPath);
 			}
 		}
 	}
@@ -7867,7 +8053,7 @@ void CMainFrame::OnViewRotate(UINT nID)
 			}
 
 			CString info;
-			info.Format(L"Rotation: %dｰ", rotation);
+			info.Format(L"Rotation: %d\x00B0", rotation);
 			SendStatusMessage(info, 3000);
 		}
 	}
@@ -8057,7 +8243,7 @@ void CMainFrame::OnPlayPlay()
 			if (m_bIsLiveOnline || FAILED(m_pMS->SetRate(m_PlaybackRate))) {
 				m_PlaybackRate = 1.0;
 			};
-			m_pMC->Run();
+			Run();
 		} else if (GetPlaybackMode() == PM_DVD) {
 			if (m_PlaybackRate >= 0.0) {
 				m_pDVDC->PlayForwards(m_PlaybackRate, DVD_CMD_FLAG_Block, nullptr);
@@ -8065,10 +8251,10 @@ void CMainFrame::OnPlayPlay()
 				m_pDVDC->PlayBackwards(abs(m_PlaybackRate), DVD_CMD_FLAG_Block, nullptr);
 			}
 			m_pDVDC->Pause(FALSE);
-			m_pMC->Run();
+			Run();
 		} else if (GetPlaybackMode() == PM_CAPTURE) {
-			m_pMC->Stop(); // audio preview won't be in sync if we run it from paused state
-			m_pMC->Run();
+			Stop(); // audio preview won't be in sync if we run it from paused state
+			Run();
 			if (s.iDefaultCaptureDevice == 1) {
 				CComQIPtr<IBDATuner> pTun = m_pGB.p;
 				if (pTun) {
@@ -8109,8 +8295,8 @@ void CMainFrame::OnPlayPlay()
 	if (m_bfirstPlay) {
 		m_bfirstPlay = false;
 
-		if (!m_youtubeFields.title.IsEmpty()) {
-			strOSD = m_youtubeFields.title;
+		if (m_YtDlp.mTitle.GetLength()) {
+			strOSD = m_YtDlp.mTitle;
 		} else if (::PathIsURLW(GetCurFileName())) {
 			CPlaylistItem pli;
 			if (m_wndPlaylistBar.GetCur(pli) && !pli.m_label.IsEmpty()) {
@@ -8146,7 +8332,7 @@ void CMainFrame::OnPlayPlay()
 						MakeBDLabel(GetCurFileName(), strOSD);
 					}
 
-					strOSD.AppendFormat(L" (%s)", GetFileName(m_strPlaybackRenderedPath));
+					strOSD.AppendFormat(L" (%s)", GetFileName(m_PlaybackInfo.RenderedPath));
 				} else if (strOSD.GetLength() > 0) {
 					strOSD.TrimRight('/');
 					strOSD.Replace('\\', '/');
@@ -8190,7 +8376,7 @@ void CMainFrame::OnPlayPause()
 		if (GetPlaybackMode() == PM_FILE
 				|| GetPlaybackMode() == PM_DVD
 				|| GetPlaybackMode() == PM_CAPTURE) {
-			m_pMC->Pause();
+			Pause();
 		} else {
 			ASSERT(FALSE);
 		}
@@ -8228,7 +8414,7 @@ void CMainFrame::OnPlayStop()
 		if (GetPlaybackMode() == PM_FILE) {
 			LONGLONG pos = 0;
 			m_pMS->SetPositions(&pos, AM_SEEKING_AbsolutePositioning, nullptr, AM_SEEKING_NoPositioning);
-			m_pMC->Stop();
+			Stop();
 
 			// BUG: after pause or stop the netshow url source filter won't continue
 			// on the next play command, unless we cheat it by setting the file name again.
@@ -8251,7 +8437,7 @@ void CMainFrame::OnPlayStop()
 			EndEnumFilters;
 		} else if (GetPlaybackMode() == PM_DVD) {
 			m_pDVDC->SetOption(DVD_ResetOnStop, TRUE);
-			m_pMC->Stop();
+			Stop();
 			m_pDVDC->SetOption(DVD_ResetOnStop, FALSE);
 
 			if (m_pDVDC_preview) {
@@ -8261,7 +8447,7 @@ void CMainFrame::OnPlayStop()
 			}
 
 		} else if (GetPlaybackMode() == PM_CAPTURE) {
-			m_pMC->Stop();
+			Stop();
 		}
 
 		if (m_bFrameSteppingActive) { // FIXME
@@ -8347,8 +8533,6 @@ void CMainFrame::OnUpdatePlayPauseStop(CCmdUI* pCmdUI)
 	}
 
 	pCmdUI->Enable(fEnable);
-
-	m_CMediaControls.UpdateButtons();
 }
 
 void CMainFrame::OnPlayFrameStep(UINT nID)
@@ -8804,6 +8988,14 @@ void CMainFrame::OnUpdatePlayChangeAudDelay(CCmdUI* pCmdUI)
 	pCmdUI->Enable(!!m_pGB /*&& !!FindFilter(__uuidof(CAudioSwitcherFilter), m_pGB)*/);
 }
 
+void CMainFrame::OnAudDelayOnOff()
+{
+	CAppSettings& s = AfxGetAppSettings();
+	s.bAudioTimeShift = !s.bAudioTimeShift;
+
+	SetAudioDelay(s.bAudioTimeShift ? 10000i64 * s.iAudioTimeShift : 0);
+}
+
 void CMainFrame::OnPlayFiltersCopyToClipboard()
 {
 	// Don't translate that output since it's mostly for debugging purpose
@@ -8822,8 +9014,6 @@ void CMainFrame::OnPlayFiltersCopyToClipboard()
 
 void CMainFrame::OnPlayFilters(UINT nID)
 {
-	//ShowPPage(m_spparray[nID - ID_FILTERS_SUBITEM_START], m_hWnd);
-
 	CComPtr<IUnknown> pUnk = m_pparray[nID - ID_FILTERS_SUBITEM_START];
 
 	CComPropertySheet ps(ResStr(IDS_PROPSHEET_PROPERTIES), GetModalParent());
@@ -8853,7 +9043,8 @@ void CMainFrame::OnUpdatePlayFilters(CCmdUI* pCmdUI)
 
 void CMainFrame::OnSelectShaders()
 {
-	const bool bEnableD3D11 = IsWindows7SP1OrGreater() && AfxGetAppSettings().m_VRSettings.iVideoRenderer == VIDRNDT_MPCVR;
+	const CRenderersSettings& rs = AfxGetAppSettings().m_VRSettings;
+	const bool bEnableD3D11 = IsWindows7SP1OrGreater() && rs.iVideoRenderer == VIDRNDT_MPCVR;
 
 	if (IDOK != CShaderCombineDlg(GetModalParent(), bEnableD3D11).DoModal()) {
 		return;
@@ -8915,7 +9106,7 @@ void CMainFrame::OnMenuSubtitlesStyle()
 		CString caption = ResStr(IDS_SUBTITLES_STYLES);
 		caption.Replace(L"&", nullptr);
 
-		CPropertySheet dlg(caption, GetModalParent());
+		CDarkPropertySheet dlg(caption, GetModalParent());
 		for (size_t i = 0; i < pages.size(); i++) {
 			dlg.AddPage(pages[i].get());
 		}
@@ -9283,6 +9474,7 @@ void CMainFrame::OnPlayColor(UINT nID)
 
 		case ID_COLOR_BRIGHTNESS_INC:
 			brightness += 2;
+			[[fallthrough]];
 		case ID_COLOR_BRIGHTNESS_DEC:
 			brightness -= 1;
 			SetColorControl(ProcAmp_Brightness, brightness, contrast, hue, saturation);
@@ -9296,6 +9488,7 @@ void CMainFrame::OnPlayColor(UINT nID)
 
 		case ID_COLOR_CONTRAST_INC:
 			contrast += 2;
+			[[fallthrough]];
 		case ID_COLOR_CONTRAST_DEC:
 			contrast -= 1;
 			SetColorControl(ProcAmp_Contrast, brightness, contrast, hue, saturation);
@@ -9309,6 +9502,7 @@ void CMainFrame::OnPlayColor(UINT nID)
 
 		case ID_COLOR_HUE_INC:
 			hue += 2;
+			[[fallthrough]];
 		case ID_COLOR_HUE_DEC:
 			hue -= 1;
 			SetColorControl(ProcAmp_Hue, brightness, contrast, hue, saturation);
@@ -9322,6 +9516,7 @@ void CMainFrame::OnPlayColor(UINT nID)
 
 		case ID_COLOR_SATURATION_INC:
 			saturation += 2;
+			[[fallthrough]];
 		case ID_COLOR_SATURATION_DEC:
 			saturation -= 1;
 			SetColorControl(ProcAmp_Saturation, brightness, contrast, hue, saturation);
@@ -9383,6 +9578,7 @@ void CMainFrame::OnAfterplayback(UINT nID)
 		case ID_AFTERPLAYBACK_NEXT:
 			s.fExitAfterPlayback = false;
 			s.bCloseFileAfterPlayback = false;
+			s.bCloseFileAfterPlaybackAndMinimize = false;
 			s.fNextInDirAfterPlayback = true;
 			s.fNextInDirAfterPlaybackLooped = false;
 			osdMsg = ResStr(IDS_AFTERPLAYBACK_NEXT);
@@ -9390,6 +9586,7 @@ void CMainFrame::OnAfterplayback(UINT nID)
 		case ID_AFTERPLAYBACK_NEXT_LOOPED:
 			s.fExitAfterPlayback = false;
 			s.bCloseFileAfterPlayback = false;
+			s.bCloseFileAfterPlaybackAndMinimize = false;
 			s.fNextInDirAfterPlayback = true;
 			s.fNextInDirAfterPlaybackLooped = true;
 			osdMsg = ResStr(IDS_AFTERPLAYBACK_NEXT);
@@ -9397,6 +9594,7 @@ void CMainFrame::OnAfterplayback(UINT nID)
 		case ID_AFTERPLAYBACK_EXIT:
 			s.fExitAfterPlayback = true;
 			s.bCloseFileAfterPlayback = false;
+			s.bCloseFileAfterPlaybackAndMinimize = false;
 			s.fNextInDirAfterPlayback = false;
 			s.fNextInDirAfterPlaybackLooped = false;
 			osdMsg = ResStr(IDS_AFTERPLAYBACK_EXIT);
@@ -9404,13 +9602,23 @@ void CMainFrame::OnAfterplayback(UINT nID)
 		case ID_AFTERPLAYBACK_CLOSE_FILE:
 			s.fExitAfterPlayback = false;
 			s.bCloseFileAfterPlayback = true;
+			s.bCloseFileAfterPlaybackAndMinimize = false;
 			s.fNextInDirAfterPlayback = false;
 			s.fNextInDirAfterPlaybackLooped = false;
 			osdMsg = ResStr(IDS_AFTERPLAYBACK_CLOSE_FILE);
 			break;
+		case ID_AFTERPLAYBACK_CLOSE_FILE_AND_MINIMIZE:
+			s.fExitAfterPlayback = false;
+			s.bCloseFileAfterPlayback = false;
+			s.bCloseFileAfterPlaybackAndMinimize = true;
+			s.fNextInDirAfterPlayback = false;
+			s.fNextInDirAfterPlaybackLooped = false;
+			osdMsg = ResStr(IDS_AFTERPLAYBACK_CLOSE_FILE_AND_MINIMIZE);
+			break;
 		case ID_AFTERPLAYBACK_EVERYTIMEDONOTHING:
 			s.fExitAfterPlayback = false;
 			s.bCloseFileAfterPlayback = false;
+			s.bCloseFileAfterPlaybackAndMinimize = false;
 			s.fNextInDirAfterPlayback = false;
 			s.fNextInDirAfterPlaybackLooped = false;
 			osdMsg = ResStr(IDS_AFTERPLAYBACK_DONOTHING);
@@ -9453,6 +9661,9 @@ void CMainFrame::OnUpdateAfterplayback(CCmdUI* pCmdUI)
 		case ID_AFTERPLAYBACK_CLOSE_FILE:
 			bChecked = !!s.bCloseFileAfterPlayback;
 			break;
+		case ID_AFTERPLAYBACK_CLOSE_FILE_AND_MINIMIZE:
+			bChecked = !!s.bCloseFileAfterPlaybackAndMinimize;
+			break;
 		case ID_AFTERPLAYBACK_NEXT:
 			bChecked = !!s.fNextInDirAfterPlayback && !s.fNextInDirAfterPlaybackLooped;
 			break;
@@ -9460,7 +9671,7 @@ void CMainFrame::OnUpdateAfterplayback(CCmdUI* pCmdUI)
 			bChecked = !!s.fNextInDirAfterPlayback && !!s.fNextInDirAfterPlaybackLooped;
 			break;
 		case ID_AFTERPLAYBACK_EVERYTIMEDONOTHING:
-			bChecked = !s.fExitAfterPlayback && !s.fNextInDirAfterPlayback && !s.bCloseFileAfterPlayback;
+			bChecked = !s.fExitAfterPlayback && !s.fNextInDirAfterPlayback && !s.bCloseFileAfterPlayback && !s.bCloseFileAfterPlaybackAndMinimize;
 			break;
 	}
 
@@ -9492,7 +9703,8 @@ void CMainFrame::OnNavigateSkip(UINT nID)
 				}
 			}
 
-			if (i >= 0 && (DWORD)i < nChapters) {
+			REFERENCE_TIME rtStop = m_wndSeekBar.GetRange();
+			if (i >= 0 && (DWORD)i < nChapters && rt < rtStop) {
 				SeekTo(rt, false);
 
 				if (name.Length()) {
@@ -9693,7 +9905,7 @@ void CMainFrame::OnNavigateSkipFile(UINT nID)
 	if (m_bIsBDPlay && m_wndPlaylistBar.GetCount() == 1) {
 		if (!m_BDPlaylists.empty()) {
 			auto it = std::find_if(m_BDPlaylists.cbegin(), m_BDPlaylists.cend(), [&](const CHdmvClipInfo::PlaylistItem& item) {
-				return item.m_strFileName == m_strPlaybackRenderedPath;
+				return item.m_strFileName == m_PlaybackInfo.RenderedPath;
 			});
 
 			if (nID == ID_NAVIGATE_SKIPBACKFILE) {
@@ -9846,7 +10058,11 @@ void CMainFrame::SelectSubtilesAMStream(UINT id)
 
 				if (nLangs > 1) {
 					if (i < (nLangs-1)) {
-						m_pDVS->put_SelectedLanguage(i);
+						if (CComQIPtr<IAMStreamSelect> pSSDVS = m_pDVS.p) {
+							pSSDVS->Enable(i + 1, AMSTREAMSELECTENABLE_ENABLE);
+						} else {
+							m_pDVS->put_SelectedLanguage(i);
+						}
 						return;
 					} else {
 						m_pDVS->put_SelectedLanguage(nLangs - 1);
@@ -9875,7 +10091,11 @@ void CMainFrame::SelectSubtilesAMStream(UINT id)
 			}
 
 			if (i <= (nLangs - 1)) {
-				m_pDVS->put_SelectedLanguage(i);
+				if (CComQIPtr<IAMStreamSelect> pSSDVS = m_pDVS.p) {
+					pSSDVS->Enable(i + 1, AMSTREAMSELECTENABLE_ENABLE);
+				} else {
+					m_pDVS->put_SelectedLanguage(i);
+				}
 			}
 		}
 
@@ -9959,7 +10179,7 @@ void CMainFrame::OnNavigateChapters(UINT nID)
 		if (id < m_BDPlaylists.size()) {
 			UINT idx = 0;
 			for (const auto& item : m_BDPlaylists) {
-				if (idx == id && item.m_strFileName != m_strPlaybackRenderedPath) {
+				if (idx == id && item.m_strFileName != m_PlaybackInfo.RenderedPath) {
 					m_bNeedUnmountImage = FALSE;
 					SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
 					m_bIsBDPlay = TRUE;
@@ -9975,28 +10195,22 @@ void CMainFrame::OnNavigateChapters(UINT nID)
 			id -= m_BDPlaylists.size();
 		}
 
-		if (m_youtubeUrllist.size() > 1 && id < m_youtubeUrllist.size()) {
-			UINT idx = 0;
-			for (const auto& item : m_youtubeUrllist) {
-				if (idx == id && item.url != m_strPlaybackRenderedPath) {
-					const int tagSelected = item.profile->iTag;
-					m_bYoutubeOpened = true;
+		if (m_YtDlp.GetFormatsCount() > 1) {
+			LPCWSTR mainUrl = m_YtDlp.GetMainStreamUrl(id);
+			if (mainUrl && m_PlaybackInfo.RenderedPath != mainUrl) {
+				m_bYoutubeOpened = true;
 
-					REFERENCE_TIME rtNow = INVALID_TIME;
-					m_pMS->GetCurrentPosition(&rtNow);
+				REFERENCE_TIME rtNow = INVALID_TIME;
+				m_pMS->GetCurrentPosition(&rtNow);
 
-					SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+				SendMessageW(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+				m_YtDlp.ChangeFormats(id);
 
-					AfxGetAppSettings().iYoutubeTagSelected = tagSelected;
-					OpenCurPlaylistItem(rtNow, FALSE);
-					return;
-				}
-				idx++;
+				OpenCurPlaylistItem(rtNow, FALSE);
+				return;
 			}
-		}
 
-		if (m_youtubeUrllist.size() > 1) {
-			id -= m_youtubeUrllist.size();
+			id -= m_YtDlp.GetFormatsCount();
 		}
 
 		if (id >= 0 && id < (UINT)m_pCB->ChapGetCount() && m_pCB->ChapGetCount() > 1) {
@@ -10030,7 +10244,8 @@ void CMainFrame::OnNavigateChapters(UINT nID)
 			m_wndPlaylistBar.SetSelIdx(id);
 			OpenCurPlaylistItem();
 		}
-	} else if (GetPlaybackMode() == PM_DVD) {
+	}
+	else if (GetPlaybackMode() == PM_DVD) {
 		ULONG ulNumOfVolumes, ulVolume;
 		DVD_DISC_SIDE Side;
 		ULONG ulNumOfTitles = 0;
@@ -10073,7 +10288,8 @@ void CMainFrame::OnNavigateChapters(UINT nID)
 
 			m_OSD.DisplayMessage(OSD_TOPLEFT, strOSD, 3000);
 		}
-	} else if (GetPlaybackMode() == PM_CAPTURE) {
+	}
+	else if (GetPlaybackMode() == PM_CAPTURE) {
 		CAppSettings& s = AfxGetAppSettings();
 
 		nID -= ID_NAVIGATE_CHAP_SUBITEM_START;
@@ -10248,8 +10464,8 @@ void CMainFrame::AddFavorite(bool bDisplayMessage/* = false*/, bool bShowDialog/
 	sesInfo.CleanPosition();
 
 	std::list<CString> descList;
-	if (m_FileName.GetLength()) {
-		descList.emplace_back(m_FileName);
+	if (m_PlaybackInfo.FileName.GetLength()) {
+		descList.emplace_back(m_PlaybackInfo.FileName);
 	}
 	if (m_SessionInfo.Title.GetLength()) {
 		descList.emplace_back(m_SessionInfo.Title);
@@ -10686,7 +10902,8 @@ void CMainFrame::SetDefaultFullscreenState()
 	CAppSettings& s = AfxGetAppSettings();
 
 	// Waffs : fullscreen command line
-	if (!(s.nCLSwitches & CLSW_ADD) && (s.nCLSwitches & CLSW_FULLSCREEN) && !s.slFiles.empty()) {
+	if (!(s.nCLSwitches & CLSW_ADD) && (s.nCLSwitches & CLSW_FULLSCREEN) &&
+			(!s.slFiles.empty() || ((s.nCLSwitches & CLSW_PLAY) && m_wndPlaylistBar.GetCount(true) > 0))) {
 		if (s.ExclusiveFSAllowed()) {
 			m_bStartInD3DFullscreen = true;
 		} else {
@@ -12018,7 +12235,7 @@ CString CMainFrame::OpenCreateGraphObject(OpenMediaData* pOMD)
 			m_pGB = pFGManager;
 
 			if (m_pGB) {
-				pFGManager->SetUserAgent(s.strUserAgent);
+				pFGManager->SetUserAgent(http::userAgent);
 
 				if (bUseSmartSeek) {
 					// build graph for preview
@@ -12026,7 +12243,7 @@ CString CMainFrame::OpenCreateGraphObject(OpenMediaData* pOMD)
 					m_pGB_preview = pFGManager_preview;
 
 					if (m_pGB_preview) {
-						pFGManager_preview->SetUserAgent(s.strUserAgent);
+						pFGManager_preview->SetUserAgent(http::userAgent);
 					}
 				}
 			}
@@ -12219,7 +12436,7 @@ HRESULT CMainFrame::PreviewWindowShow(REFERENCE_TIME rtCur2)
 	return hr;
 }
 
-CString CMainFrame::OpenFile(OpenFileData* pOFD)
+CString CMainFrame::OpenFile(OpenFileData* pOFD, const CStringW& youtubeUrl)
 {
 	if (!pOFD->fi.Valid()) {
 		return ResStr(IDS_MAINFRM_81);
@@ -12227,159 +12444,17 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 
 	CAppSettings& s = AfxGetAppSettings();
 
-	m_strPlaybackRenderedPath.Empty();
-
-	CString youtubeUrl;
-	CString youtubeErrorMessage;
-
-	if (!m_youtubeUrllist.empty()) {
-		youtubeUrl = pOFD->fi.GetPath();
-		Content::Online::Disconnect(youtubeUrl);
-
-		pOFD->fi.Clear();
-		pOFD->auds.clear();
-		pOFD->subs.clear();
-
-		auto it = std::find_if(m_youtubeUrllist.cbegin(), m_youtubeUrllist.cend(), [&s](const Youtube::YoutubeUrllistItem& item) {
-			return item.profile->iTag == s.iYoutubeTagSelected;
-		});
-		if (it != m_youtubeUrllist.cend()) {
-			pOFD->fi = it->url;
-
-			if (it->profile->type == Youtube::y_video && !m_youtubeAudioUrllist.empty()) {
-				const auto audio_item = Youtube::GetAudioUrl(it->profile, m_youtubeAudioUrllist);
-				pOFD->auds.emplace_back(audio_item->url);
-			}
-
-			pOFD->subs = m_lastOMD->subs;
-
-			if (it->profile->type == Youtube::y_audio) {
-				m_youtubeFields.fname.Format(L"%s.%s", m_youtubeFields.title.GetString(), it->profile->ext);
-			} else {
-				m_youtubeFields.fname.Format(L"%s.%dp.%s", m_youtubeFields.title.GetString(), it->profile->quality, it->profile->ext);
-			}
-			FixFilename(m_youtubeFields.fname);
-		}
-
-		m_strPlaybackRenderedPath = pOFD->fi.GetPath();
-		m_wndPlaylistBar.SetCurLabel(m_youtubeFields.title);
-	}
-	else if (s.bYoutubePageParser && pOFD->auds.empty()) {
-		auto url = pOFD->fi.GetPath();
-		bool ok = Youtube::CheckURL(url);
-		if (ok) {
-			m_bYoutubeOpening = true;
-			SetStatusMessage(ResStr(IDS_OPENING_YOUTUBE));
-
-			ok = Youtube::Parse_URL(
-				url, pOFD->rtStart,
-				m_youtubeFields,
-				m_youtubeUrllist,
-				m_youtubeAudioUrllist,
-				pOFD,
-				youtubeErrorMessage
-			);
-			if (ok && m_pGB->ShouldOperationContinue() == S_OK) {
-				youtubeUrl = url;
-				Content::Online::Disconnect(url);
-
-				m_strPlaybackRenderedPath = pOFD->fi.GetPath();
-				m_wndPlaylistBar.SetCurLabel(m_youtubeFields.title);
-			} else {
-				m_youtubeFields.Empty();
-				m_youtubeUrllist.clear();
-				m_youtubeAudioUrllist.clear();
-			}
-		}
-	}
-
-	if (s.bYDLEnable
-			&& m_pGB->ShouldOperationContinue() == S_OK
-			&& youtubeUrl.IsEmpty()
-			&& pOFD->auds.empty()
-			&& ::PathIsURLW(pOFD->fi)) {
-
-		auto& url = pOFD->fi.GetPath();
-		const auto ext = GetFileExt(url).MakeLower();
-
-		bool ok = (ext != L".m3u" && ext != L".m3u8");
-		if (ok) {
-			ok = Content::Online::CheckConnect(url);
-		}
-
-		if (ok) {
-			CString online_hdr;
-			Content::Online::GetHeader(url, online_hdr);
-			if (!online_hdr.IsEmpty()) {
-				online_hdr.Trim(L"\r\n "); online_hdr.Replace(L"\r", L"");
-				std::list<CString> params;
-				Explode(online_hdr, params, L'\n');
-				bool bIsHtml = false;
-
-				for (const auto& param : params) {
-					int k = param.Find(L':');
-					if (k > 0) {
-						const CString key = param.Left(k).Trim().MakeLower();
-						const CString value = param.Mid(k).MakeLower();
-						if (key == L"content-type") {
-							bIsHtml = (value.Find(L"text/html") != -1);
-							break;
-						}
-					}
-				}
-
-				if (bIsHtml) {
-					m_bYoutubeOpening = true;
-					CString ytdl_mesage;
-					ytdl_mesage.Format(ResStr(IDS_CALLING_YOUTUBEDL), GetFileName(s.strYDLExePath));
-					SetStatusMessage(ytdl_mesage);
-
-					OpenFileData OFD;
-					ok = YoutubeDL::Parse_URL(
-						url,
-						s.strYDLExePath,
-						s.iYDLMaxHeight,
-						s.bYDLMaximumQuality,
-						CStringA(s.strYoutubeAudioLang),
-						m_youtubeFields,
-						m_youtubeUrllist,
-						m_youtubeAudioUrllist,
-						&OFD
-					);
-					if (ok && m_pGB->ShouldOperationContinue() == S_OK) {
-						youtubeUrl = url;
-						Content::Online::Disconnect(url);
-
-						*pOFD = OFD;
-						m_strPlaybackRenderedPath = pOFD->fi.GetPath();
-						m_wndPlaylistBar.SetCurLabel(m_youtubeFields.title);
-					} else {
-						m_youtubeFields.Empty();
-						m_youtubeUrllist.clear();
-						m_youtubeAudioUrllist.clear();
-					}
-				}
-			}
-		}
-	}
-
-	m_bYoutubeOpening = false;
-
 	if (m_pGB->ShouldOperationContinue() != S_OK) {
 		return ResStr(IDS_MAINFRM_82);
-	}
-
-	if (youtubeUrl.IsEmpty() && !youtubeErrorMessage.IsEmpty()) {
-		return youtubeErrorMessage;
 	}
 
 	UpdatePlayerStatus();
 
 	if (!::PathIsURLW(pOFD->fi)) {
-		m_FileName = GetFileName(pOFD->fi);
+		m_PlaybackInfo.FileName = GetFileName(pOFD->fi);
 	}
 	else if (youtubeUrl.IsEmpty()) {
-		m_bUpdateTitle = true;
+		m_PlaybackInfo.bUpdateTitle = true;
 	}
 
 	auto AddCustomChapters = [&](const auto& chaplist) {
@@ -12419,6 +12494,7 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 			DLog(L"CMainFrame::OpenFile: Connection failed to %s", fn);
 			hr = VFW_E_NOT_FOUND;
 		}
+
 		CString online_hdr;
 		Content::Online::GetHeader(fn, online_hdr);
 		if (online_hdr.Find(L"StreamBuffRe") == -1) {
@@ -12538,14 +12614,14 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 		if (youtubeUrl.GetLength()) {
 			fn = youtubeUrl;
 		}
-		if (m_strPlaybackRenderedPath.IsEmpty()) {
-			m_strPlaybackRenderedPath = fn;
+		if (m_PlaybackInfo.RenderedPath.IsEmpty()) {
+			m_PlaybackInfo.RenderedPath = fn;
 		}
 		if (s.bKeepHistory && pOFD->bAddRecent && IsLikelyFilePath(fn)) {
 			// there should not be a URL, otherwise explorer dirtied HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts
 			SHAddToRecentDocs(SHARD_PATHW, fn); // remember the last open files (system) through the drag-n-drop
 		}
-		pOFD->title = m_strPlaybackRenderedPath;
+		pOFD->title = m_PlaybackInfo.RenderedPath;
 	}
 
 	for (auto& aud : pOFD->auds) {
@@ -12593,8 +12669,8 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 		}
 	}
 
-	if (!m_youtubeFields.chaptersList.empty()) {
-		AddCustomChapters(m_youtubeFields.chaptersList);
+	if (m_YtDlp.mChapters.size()) {
+		AddCustomChapters(m_YtDlp.mChapters);
 	}
 
 	if (pOFD->fi.Valid()) {
@@ -12606,8 +12682,8 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 				m_SessionInfo.NewPath(fn);
 			}
 
-			if (m_youtubeFields.title.GetLength()) {
-				m_SessionInfo.Title = m_youtubeFields.title;
+			if (m_YtDlp.mTitle.GetLength()) {
+				m_SessionInfo.Title = m_YtDlp.mTitle;
 			}
 			else if (m_LastOpenBDPath.GetLength()) {
 				CString fn2 = L"Blu-ray";
@@ -12628,12 +12704,36 @@ CString CMainFrame::OpenFile(OpenFileData* pOFD)
 						}
 					}
 				}
-
-				if (m_SessionInfo.Title.IsEmpty()) {
-					CPlaylistItem pli;
-					if (m_wndPlaylistBar.GetCur(pli) && pli.m_fi.Valid() && pli.m_label.GetLength() && !pli.m_autolabel) {
-						m_SessionInfo.Title = pli.m_label;
+			}
+			else if (m_pGB) {
+				BeginEnumFilters(m_pGB, pEF, pBF) {
+					if (!CheckMainFilter(pBF)) {
+						continue;
 					}
+
+					if (CComQIPtr<IWMHeaderInfo> pWMHI = pBF.p) {
+						WORD streamNum = 0;
+						WMT_ATTR_DATATYPE type;
+						WORD length;
+						std::vector<BYTE> value;
+
+						HRESULT hr = pWMHI->GetAttributeByName(&streamNum, L"Title", &type, nullptr, &length);
+						if (SUCCEEDED(hr) && type == WMT_TYPE_STRING && length > sizeof(wchar_t)) {
+							value.resize(length);
+							hr = pWMHI->GetAttributeByName(&streamNum, L"Title", &type, value.data(), &length);
+							if (SUCCEEDED(hr)) {
+								m_SessionInfo.Title.SetString((LPCWSTR)value.data(), length / sizeof(wchar_t));
+							}
+						}
+					}
+				}
+				EndEnumFilters;
+			}
+
+			if (m_SessionInfo.Title.IsEmpty()) {
+				CPlaylistItem pli;
+				if (m_wndPlaylistBar.GetCur(pli)) {
+					m_SessionInfo.Title = pli.GetLabel(0);
 				}
 			}
 
@@ -13044,11 +13144,11 @@ CString CMainFrame::OpenCapture(OpenDeviceData* pODD)
 				OAFilterState fs = State_Stopped;
 				m_pMC->GetState(0, &fs);
 				if (fs == State_Running) {
-					m_pMC->Pause();
+					Pause();
 				}
 				m_pAMTuner->put_Channel(vchannel, AMTUNER_SUBCHAN_DEFAULT, AMTUNER_SUBCHAN_DEFAULT);
 				if (fs == State_Running) {
-					m_pMC->Run();
+					Run();
 				}
 			}
 		}
@@ -13092,7 +13192,6 @@ CString CMainFrame::OpenCapture(OpenDeviceData* pODD)
 
 	pODD->title = ResStr(IDS_CAPTURE_LIVE);
 
-	ClearPlaybackInfo();
 	m_SessionInfo.Title = ResStr(IDS_CAPTURE_LIVE);
 
 	SetPlaybackMode(PM_CAPTURE);
@@ -13300,35 +13399,37 @@ void CMainFrame::OpenSetupCaptureBar()
 void CMainFrame::OpenSetupInfoBar()
 {
 	if (GetPlaybackMode() == PM_FILE) {
-		bool fEmpty = true;
+		HRESULT hr = E_NOT_SET;
+		bool filled = false;
+
 		for (const auto& pAMMC : m_pAMMC) {
 			if (pAMMC) {
 				CComBSTR bstr;
 				if (SUCCEEDED(pAMMC->get_Title(&bstr))) {
 					m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_TITLE), bstr.m_str);
 					if (bstr.Length()) {
-						fEmpty = false;
+						filled = true;
 					}
 					bstr.Empty();
 				}
 				if (SUCCEEDED(pAMMC->get_AuthorName(&bstr))) {
 					m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_AUTHOR), bstr.m_str);
 					if (bstr.Length()) {
-						fEmpty = false;
+						filled = true;
 					}
 					bstr.Empty();
 				}
 				if (SUCCEEDED(pAMMC->get_Copyright(&bstr))) {
 					m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_COPYRIGHT), bstr.m_str);
 					if (bstr.Length()) {
-						fEmpty = false;
+						filled = true;
 					}
 					bstr.Empty();
 				}
 				if (SUCCEEDED(pAMMC->get_Rating(&bstr))) {
 					m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_RATING), bstr.m_str);
 					if (bstr.Length()) {
-						fEmpty = false;
+						filled = true;
 					}
 					bstr.Empty();
 				}
@@ -13342,21 +13443,62 @@ void CMainFrame::OpenSetupInfoBar()
 					}
 					m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_DESCRIPTION), str);
 					if (bstr.Length()) {
-						fEmpty = false;
+						filled = true;
 					}
 					bstr.Empty();
 				}
-				if (!fEmpty) {
-					RecalcLayout();
+				if (filled) {
 					break;
 				}
 			}
 		}
 
-		if (!m_youtubeFields.title.IsEmpty()) {
-			m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_TITLE), m_youtubeFields.title);
+		if (!filled && m_pGB) {
+			BeginEnumFilters(m_pGB, pEF, pBF) {
+				if (!CheckMainFilter(pBF)) {
+					continue;
+				}
+
+				if (CComQIPtr<IWMHeaderInfo> pWMHI = pBF.p) {
+					WORD streamNum = 0;
+					WMT_ATTR_DATATYPE type;
+					WORD length;
+					std::vector<BYTE> value;
+
+					hr = pWMHI->GetAttributeByName(&streamNum, L"Title", &type, nullptr, &length);
+					if (SUCCEEDED(hr) && type == WMT_TYPE_STRING && length > sizeof(wchar_t)) {
+						value.resize(length);
+						hr = pWMHI->GetAttributeByName(&streamNum, L"Title", &type, value.data(), &length);
+						if (SUCCEEDED(hr)) {
+							CStringW str((LPCWSTR)value.data(), length / sizeof(wchar_t));
+							m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_TITLE), str);
+						}
+					}
+					hr = pWMHI->GetAttributeByName(&streamNum, L"Author", &type, nullptr, &length);
+					if (SUCCEEDED(hr) && type == WMT_TYPE_STRING && length > sizeof(wchar_t)) {
+						value.resize(length);
+						hr = pWMHI->GetAttributeByName(&streamNum, L"Author", &type, value.data(), &length);
+						if (SUCCEEDED(hr)) {
+							CStringW str((LPCWSTR)value.data(), length / sizeof(wchar_t));
+							m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_AUTHOR), str);
+
+						}
+					}
+				}
+			}
+			EndEnumFilters;
 		}
-	} else if (GetPlaybackMode() == PM_DVD) {
+
+		if (!m_YtDlp.mTitle.IsEmpty()) {
+			m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_TITLE), m_YtDlp.mTitle);
+			filled = true;
+		}
+
+		if (filled) {
+			RecalcLayout();
+		}
+	}
+	else if (GetPlaybackMode() == PM_DVD) {
 		CString info('-');
 		m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_DOMAIN), info);
 		m_wndInfoBar.SetLine(ResStr(IDS_INFOBAR_LOCATION), info);
@@ -14039,6 +14181,242 @@ void __stdcall MadVRExclusiveModeCallback(LPVOID context, int event)
 	pFrame->FlyBarSetPos();
 }
 
+void CMainFrame::CheckMediaInfoFps(const OpenFileData* pFileData, const OpenDVDData* pDVDData)
+{
+	m_dMediaInfoFPS = 0.0;
+	m_bNeedAutoChangeMonitorMode = false;
+
+	const CAppSettings& s = AfxGetAppSettings();
+
+	const bool fsmode =
+		(s.fullScreenModes.bEnabled == 1 && (IsD3DFullScreenMode() || m_bFullScreen || s.fLaunchfullscreen))
+		|| s.fullScreenModes.bEnabled == 2;
+
+	if (!fsmode) {
+		return;
+	}
+
+	CStringW mi_fn;
+
+	if (pFileData) {
+		auto& fpath = pFileData->fi.GetPath();
+
+		if (::PathIsURLW(fpath)) {
+			m_bNeedAutoChangeMonitorMode = true;
+			return;
+		}
+
+		int i = fpath.Find(L":\\");
+		if (i > 0) {
+			CString drive = fpath.Left(i + 2);
+			UINT type = GetDriveTypeW(drive);
+			std::list<CString> sl;
+			if (type == DRIVE_REMOVABLE || (type == DRIVE_CDROM && GetCDROMType(drive[0], sl) != CDROM_Audio)) {
+				int ret = IDRETRY;
+				while (ret == IDRETRY) {
+					WIN32_FIND_DATAW findFileData;
+					HANDLE h = FindFirstFileW(fpath, &findFileData);
+					if (h != INVALID_HANDLE_VALUE) {
+						FindClose(h);
+						ret = IDOK;
+					}
+					else {
+						CString msg;
+						msg.Format(ResStr(IDS_MAINFRM_114), fpath);
+						ret = AfxMessageBox(msg, MB_RETRYCANCEL);
+					}
+				}
+
+				if (ret != IDOK) {
+					ASSERT(FALSE);
+					return;
+				}
+			}
+		}
+		mi_fn = fpath;
+
+		CString ext = GetFileExt(mi_fn);
+		// BD
+		if (ext == L".mpls") {
+			CHdmvClipInfo ClipInfo;
+			CHdmvClipInfo::CPlaylist CurPlaylist;
+			REFERENCE_TIME rtDuration;
+			if (SUCCEEDED(ClipInfo.ReadPlaylist(mi_fn, rtDuration, CurPlaylist)) && !CurPlaylist.empty()) {
+				mi_fn = CurPlaylist.begin()->m_strFileName;
+			}
+		}
+		else if (ext == L".IFO") {
+			// DVD structure
+			CString sVOB = mi_fn;
+
+			for (int i = 1; i < 10; i++) {
+				sVOB = mi_fn;
+				CString vob;
+				vob.Format(L"%d.VOB", i);
+				sVOB.Replace(L"0.IFO", vob);
+
+				if (::PathFileExistsW(sVOB)) {
+					mi_fn = sVOB;
+					break;
+				}
+			}
+		}
+	}
+	else if (pDVDData) {
+		mi_fn = pDVDData->path;
+		CString ext = GetFileExt(mi_fn);
+		if (ext.IsEmpty()) {
+			if (mi_fn.Right(10) == L"\\VIDEO_TS\\") {
+				mi_fn = mi_fn + L"VTS_01_1.VOB";
+			} else {
+				mi_fn = mi_fn + L"\\VIDEO_TS\\VTS_01_1.VOB";
+			}
+		} else if (ext == L".IFO") {
+			mi_fn = GetFolderPath(mi_fn) + L"\\VTS_01_1.VOB";
+		}
+	}
+	else {
+		return;
+	}
+
+	// Get FPS
+	MediaInfoLib::MediaInfo MI;
+	MI.Option(L"ParseSpeed", L"0");
+	if (MI.Open(mi_fn.GetString())) {
+		using namespace MediaInfoLib;
+
+		for (int i = 0; i < 2; i++) {
+			String strFPS = MI.Get(Stream_Video, 0, L"FrameRate", Info_Text, Info_Name);
+			if (strFPS.empty() || _wtof(strFPS.c_str()) > 200.0) {
+				strFPS = MI.Get(Stream_Video, 0, L"FrameRate_Original", Info_Text, Info_Name);
+			}
+			String strST = MI.Get(Stream_Video, 0, L"ScanType", Info_Text, Info_Name);
+			String strSO = MI.Get(Stream_Video, 0, L"ScanOrder", Info_Text, Info_Name);
+
+			double nFactor = 1.0;
+
+			// 2:3 pulldown
+			if (strFPS == L"29.970" && (strSO == L"2:3 Pulldown" || (strST == L"Progressive" && (strSO == L"TFF" || strSO == L"BFF" || strSO == L"2:3 Pulldown")))) {
+				strFPS = L"23.976";
+			}
+			else if (strST == L"Interlaced" || strST == L"MBAFF") {
+				// double fps for Interlaced video.
+				nFactor = 2.0;
+			}
+			m_dMediaInfoFPS = _wtof(strFPS.c_str());
+			if (m_dMediaInfoFPS < 30.0 && nFactor > 1.0) {
+				m_dMediaInfoFPS *= nFactor;
+			}
+
+			if (m_dMediaInfoFPS > 0.9) {
+				break;
+			}
+
+			MI.Close();
+			MI.Option(L"ParseSpeed", L"0.5");
+			if (!MI.Open(mi_fn.GetString())) {
+				break;
+			}
+		}
+
+		AutoChangeMonitorMode();
+
+		if (s.fLaunchfullscreen && !IsD3DFullScreenMode() && !m_bFullScreen && !m_bAudioOnly) {
+			ToggleFullscreen(true, true);
+		}
+	} else {
+		m_bNeedAutoChangeMonitorMode = true;
+	}
+}
+
+CStringW CMainFrame::CheckOpenYtDlp(OpenFileData& ofd)
+{
+	const CAppSettings& s = AfxGetAppSettings();
+
+	CStringW youtubeUrl;
+
+	http::userAgent = s.strUserAgent;
+
+	if (m_YtDlp.GetFormatsCount())
+	{
+		youtubeUrl = ofd.fi.GetPath();
+		if (m_YtDlp.mUserAgent.GetLength()) {
+			http::userAgent = m_YtDlp.mUserAgent;
+		}
+		Content::Online::Disconnect(youtubeUrl);
+
+		if (m_YtDlp.FillOFD(ofd)) {
+			ofd.subs = m_lastOMD->subs;
+			m_PlaybackInfo.RenderedPath = ofd.fi.GetPath();
+			m_wndPlaylistBar.SetCurLabel(m_YtDlp.mTitle);
+		}
+	}
+
+	if (s.bYdlEnable && youtubeUrl.IsEmpty() && ofd.auds.empty() && ::PathIsURLW(ofd.fi)) {
+		auto url = ofd.fi.GetPath();
+		const auto ext = GetFileExt(url).MakeLower();
+
+		bool ok = (ext != L".m3u" && ext != L".m3u8");
+		if (ok) {
+			ok = Content::Online::CheckConnect(url);
+		}
+
+		if (ok) {
+			CString online_hdr;
+			Content::Online::GetHeader(url, online_hdr);
+			if (!online_hdr.IsEmpty()) {
+				online_hdr.Trim(L"\r\n "); online_hdr.Replace(L"\r", L"");
+				std::list<CString> params;
+				Explode(online_hdr, params, L'\n');
+				bool bIsHtml = false;
+
+				for (const auto& param : params) {
+					int k = param.Find(L':');
+					if (k > 0) {
+						const CString key = param.Left(k).Trim().MakeLower();
+						const CString value = param.Mid(k).MakeLower();
+						if (key == L"content-type") {
+							bIsHtml = (value.Find(L"text/html") != -1);
+							break;
+						}
+					}
+				}
+
+				if (bIsHtml) {
+					m_bYoutubeOpening = true;
+					CString ytdl_mesage;
+					ytdl_mesage.Format(ResStr(IDS_CALLING_YOUTUBEDL), GetFileName(s.strYdlExePath));
+					SetStatusMessage(ytdl_mesage);
+
+					ok = m_YtDlp.Parse_URL(url);
+					if (ok) {
+						OpenFileData OFD;
+						ok = m_YtDlp.FillOFD(OFD);
+						if (ok) {
+							youtubeUrl = url;
+							if (m_YtDlp.mUserAgent.GetLength()) {
+								http::userAgent = m_YtDlp.mUserAgent;
+							}
+							Content::Online::Disconnect(url);
+
+							ofd = OFD;
+							m_PlaybackInfo.RenderedPath = ofd.fi.GetPath();
+							m_wndPlaylistBar.SetCurLabel(m_YtDlp.mTitle);
+						}
+						else {
+							m_YtDlp.Clear();
+						}
+					}
+				}
+			}
+		}
+	}
+
+	m_bYoutubeOpening = false;
+
+	return youtubeUrl;
+}
+
 #define BREAK(msg) {err = msg; break;}
 bool CMainFrame::OpenMediaPrivate(std::unique_ptr<OpenMediaData>& pOMD)
 {
@@ -14067,10 +14445,37 @@ bool CMainFrame::OpenMediaPrivate(std::unique_ptr<OpenMediaData>& pOMD)
 
 	m_bWasPausedOnMinimizedVideo = false;
 
+	CheckMediaInfoFps(pFileData, pDVDData);
+
 	if (pFileData) {
 		auto& path = pFileData->fi.GetPath();
-		if (::PathIsURLW(path) && path.Find(L"://") <= 0) {
-			pFileData->fi = L"http://" + path;
+		if (::PathIsURLW(path)) {
+			if (path.Find(L"://") <= 0) {
+				pFileData->fi = L"http://" + path;
+			}
+		}
+		else {
+			// load fonts from 'fonts' folder
+			const CStringW fontDir = GetFolderPath(pFileData->fi) + L"\\fonts\\";
+
+			if (::PathIsDirectoryW(fontDir)) {
+				WIN32_FIND_DATAW fd = { 0 };
+				HANDLE hFind = FindFirstFileW(fontDir + L"*.ttf", &fd);
+				if (hFind != INVALID_HANDLE_VALUE) {
+					do {
+						m_FontInstaller.InstallFontFile(fontDir + fd.cFileName);
+					} while (FindNextFileW(hFind, &fd));
+					FindClose(hFind);
+				}
+
+				hFind = FindFirstFileW(fontDir + L"*.otf", &fd);
+				if (hFind != INVALID_HANDLE_VALUE) {
+					do {
+						m_FontInstaller.InstallFontFile(fontDir + fd.cFileName);
+					} while (FindNextFileW(hFind, &fd));
+					FindClose(hFind);
+				}
+			}
 		}
 		DLog(L"--> CMainFrame::OpenMediaPrivate() - pFileData->fns:");
 		DLog(L"    %s", pFileData->fi.GetPath());
@@ -14082,168 +14487,14 @@ bool CMainFrame::OpenMediaPrivate(std::unique_ptr<OpenMediaData>& pOMD)
 		}
 	}
 
-	CString mi_fn;
-	for (;;) {
-		if (pFileData) {
-			if (!pFileData->fi.Valid()) {
-				ASSERT(FALSE);
-				break;
-			}
-
-			CString fn = pFileData->fi;
-
-			int i = fn.Find(L":\\");
-			if (i > 0) {
-				CString drive = fn.Left(i+2);
-				UINT type = GetDriveTypeW(drive);
-				std::list<CString> sl;
-				if (type == DRIVE_REMOVABLE || (type == DRIVE_CDROM && GetCDROMType(drive[0], sl) != CDROM_Audio)) {
-					int ret = IDRETRY;
-					while (ret == IDRETRY) {
-						WIN32_FIND_DATAW findFileData;
-						HANDLE h = FindFirstFileW(fn, &findFileData);
-						if (h != INVALID_HANDLE_VALUE) {
-							FindClose(h);
-							ret = IDOK;
-						} else {
-							CString msg;
-							msg.Format(ResStr(IDS_MAINFRM_114), fn);
-							ret = AfxMessageBox(msg, MB_RETRYCANCEL);
-						}
-					}
-
-					if (ret != IDOK) {
-						ASSERT(FALSE);
-						break;
-					}
-				}
-			}
-			mi_fn = fn;
-		}
-
-		m_dMediaInfoFPS	= 0.0;
-		m_bNeedAutoChangeMonitorMode = false;
-
-		if ((s.fullScreenModes.bEnabled == 1 && (IsD3DFullScreenMode() || m_bFullScreen || s.fLaunchfullscreen))
-				|| s.fullScreenModes.bEnabled == 2) {
-			// DVD
-			if (pDVDData) {
-				mi_fn = pDVDData->path;
-				CString ext = GetFileExt(mi_fn);
-				if (ext.IsEmpty()) {
-					if (mi_fn.Right(10) == L"\\VIDEO_TS\\") {
-						mi_fn = mi_fn + L"VTS_01_1.VOB";
-					} else {
-						mi_fn = mi_fn + L"\\VIDEO_TS\\VTS_01_1.VOB";
-					}
-				} else if (ext == L".IFO") {
-					mi_fn = GetFolderPath(mi_fn) + L"\\VTS_01_1.VOB";
-				}
-			} else {
-				CString ext = GetFileExt(mi_fn);
-				// BD
-				if (ext == L".mpls") {
-					CHdmvClipInfo ClipInfo;
-					CHdmvClipInfo::CPlaylist CurPlaylist;
-					REFERENCE_TIME rtDuration;
-					if (SUCCEEDED(ClipInfo.ReadPlaylist(mi_fn, rtDuration, CurPlaylist)) && !CurPlaylist.empty()) {
-						mi_fn = CurPlaylist.begin()->m_strFileName;
-					}
-				} else if (ext == L".IFO") {
-					// DVD structure
-					CString sVOB = mi_fn;
-
-					for (int i = 1; i < 10; i++) {
-						sVOB = mi_fn;
-						CString vob;
-						vob.Format(L"%d.VOB", i);
-						sVOB.Replace(L"0.IFO", vob);
-
-						if (::PathFileExistsW(sVOB)) {
-							mi_fn = sVOB;
-							break;
-						}
-					}
-				}
-			}
-
-			// Get FPS
-			MediaInfo MI;
-			MI.Option(L"ParseSpeed", L"0");
-			if (MI.Open(mi_fn.GetString())) {
-				for (int i = 0; i < 2; i++) {
-					CString strFPS = MI.Get(Stream_Video, 0, L"FrameRate", Info_Text, Info_Name).c_str();
-					if (strFPS.IsEmpty() || _wtof(strFPS) > 200.0) {
-						strFPS = MI.Get(Stream_Video, 0, L"FrameRate_Original", Info_Text, Info_Name).c_str();
-					}
-					CString strST = MI.Get(Stream_Video, 0, L"ScanType", Info_Text, Info_Name).c_str();
-					CString strSO = MI.Get(Stream_Video, 0, L"ScanOrder", Info_Text, Info_Name).c_str();
-
-					double nFactor = 1.0;
-
-					// 2:3 pulldown
-					if (strFPS == L"29.970" && (strSO == L"2:3 Pulldown" || (strST == L"Progressive" && (strSO == L"TFF" || strSO == L"BFF" || strSO == L"2:3 Pulldown")))) {
-						strFPS = L"23.976";
-					} else if (strST == L"Interlaced" || strST == L"MBAFF") {
-						// double fps for Interlaced video.
-						nFactor = 2.0;
-					}
-					m_dMediaInfoFPS = _wtof(strFPS);
-					if (m_dMediaInfoFPS < 30.0 && nFactor > 1.0) {
-						m_dMediaInfoFPS *= nFactor;
-					}
-
-					if (m_dMediaInfoFPS > 0.9) {
-						break;
-					}
-
-					MI.Close();
-					MI.Option(L"ParseSpeed", L"0.5");
-					if (!MI.Open(mi_fn.GetString())) {
-						break;
-					}
-				}
-
-				AutoChangeMonitorMode();
-
-				if (s.fLaunchfullscreen && !IsD3DFullScreenMode() && !m_bFullScreen && !m_bAudioOnly ) {
-					ToggleFullscreen(true, true);
-				}
-			} else {
-				m_bNeedAutoChangeMonitorMode = true;
-			}
-		}
-
-		break;
-	}
-
-	// load fonts from 'fonts' folder
-	if (pFileData) {
-		const CString path =  GetFolderPath(pFileData->fi) + L"\\fonts\\";
-
-		if (::PathIsDirectoryW(path)) {
-			WIN32_FIND_DATAW fd = { 0 };
-			HANDLE hFind = FindFirstFileW(path + L"*.ttf", &fd);
-			if (hFind != INVALID_HANDLE_VALUE) {
-				do {
-					m_FontInstaller.InstallFontFile(path + fd.cFileName);
-				} while (FindNextFileW(hFind, &fd));
-				FindClose(hFind);
-			}
-
-			hFind = FindFirstFileW(path + L"*.otf", &fd);
-			if (hFind != INVALID_HANDLE_VALUE) {
-				do {
-					m_FontInstaller.InstallFontFile(path + fd.cFileName);
-				} while (FindNextFileW(hFind, &fd));
-				FindClose(hFind);
-			}
-		}
-	}
-
 	CString err, aborted(ResStr(IDS_AG_ABORTED));
+	CStringW youtubeUrl;
 
 	BeginWaitCursor();
+
+	if (pFileData) {
+		youtubeUrl = CheckOpenYtDlp(*pFileData);
+	}
 
 	for (;;) {
 		if (m_fOpeningAborted) {
@@ -14260,7 +14511,7 @@ bool CMainFrame::OpenMediaPrivate(std::unique_ptr<OpenMediaData>& pOMD)
 		}
 
 		if (pFileData) {
-			err = OpenFile(pFileData);
+			err = OpenFile(pFileData, youtubeUrl);
 			if (!err.IsEmpty()) {
 				break;
 			}
@@ -14474,9 +14725,7 @@ void CMainFrame::CloseMediaPrivate()
 
 	auto& s = AfxGetAppSettings();
 
-	if (s.bKeepHistory) {
-		SaveHistory();
-	}
+	SaveHistory();
 
 	if (s.bRememberSelectedTracks && m_bRememberSelectedTracks) {
 		m_wndPlaylistBar.curPlayList.m_nSelectedAudioTrack = GetAudioTrackIdx();
@@ -14485,19 +14734,11 @@ void CMainFrame::CloseMediaPrivate()
 
 	m_ExternalSubstreams.clear();
 
-	ClearPlaybackInfo();
-
-	m_strPlaybackRenderedPath.Empty();
+	m_PlaybackInfo.Clear();
 
 	if (!m_bYoutubeOpened) {
-		m_youtubeFields.Empty();
-		m_youtubeUrllist.clear();
-		m_youtubeAudioUrllist.clear();
-		s.iYoutubeTagSelected = 0;
-
-		YoutubeDL::Clear();
+		m_YtDlp.Clear();
 	}
-	m_youtubeThumbnailData.clear();
 	m_bYoutubeOpened = false;
 
 	OnPlayStop();
@@ -14506,6 +14747,7 @@ void CMainFrame::CloseMediaPrivate()
 	m_pparray.clear();
 	m_ssarray.clear();
 
+	http::userAgent = s.strUserAgent;
 	Content::Online::Clear();
 
 	if (m_pMC) {
@@ -14524,7 +14766,7 @@ void CMainFrame::CloseMediaPrivate()
 		m_pMC->GetState(0, &fs);
 		if (fs != State_Stopped) {
 			// Some filters, such as Microsoft StreamBufferSource, need to call IMediaControl::Stop() before close the graph;
-			m_pMC->Stop();
+			Stop();
 		}
 	}
 	m_bCapturing = false;
@@ -15530,36 +15772,35 @@ void CMainFrame::SetupNavChaptersSubMenu()
 				}
 				mline++;
 
-				if (Item.m_strFileName == m_strPlaybackRenderedPath) {
+				if (Item.m_strFileName == m_PlaybackInfo.RenderedPath) {
 					flags |= MF_CHECKED | MFT_RADIOCHECK;
 				}
 
 				const CString time = L"[" + ReftimeToString2(Item.Duration()) + L"]";
 				submenu.AppendMenuW(flags, id++, GetFileName(Item.m_strFileName) + '\t' + time);
 			}
-		} else if (m_youtubeUrllist.size() > 1) {
-			for (size_t i = 0; i < m_youtubeUrllist.size(); i++) {
+		}
+		else if (m_YtDlp.GetFormatsCount() > 1) {
+			int lines = 0;
+			UINT fmt_idx = 0;
+			UINT menuflags = 0;
+			LPCWSTR desc = nullptr;
+			while (desc = m_YtDlp.GetFormatDesc(fmt_idx, menuflags)) {
 				UINT flags = MF_BYCOMMAND | MF_STRING | MF_ENABLED;
-
-				if (m_youtubeUrllist[i].url == m_strPlaybackRenderedPath) {
-					flags |= MF_CHECKED | MFT_RADIOCHECK;
-				}
-
-				if (i > 0) {
-					const auto& prev_profile = m_youtubeUrllist[i - 1].profile;
-					const auto& profile = m_youtubeUrllist[i].profile;
-
-					if (prev_profile->type != Youtube::y_audio
-							&& (prev_profile->format != profile->format || profile->type == Youtube::y_audio)) {
-						if (m_youtubeUrllist.size() > 20 && profile->format == Youtube::y_mp4_av1) {
-							flags |= MF_MENUBARBREAK;
-						} else {
-							submenu.AppendMenuW(MF_SEPARATOR);
-						}
+				if (menuflags & MF_SEPARATOR) {
+					if (lines > 20) {
+						flags |= MF_MENUBARBREAK;
+						lines = 0;
+					} else {
+						submenu.AppendMenuW(MF_SEPARATOR);
 					}
 				}
-
-				submenu.AppendMenuW(flags, id++, m_youtubeUrllist[i].title);
+				if (m_PlaybackInfo.RenderedPath == m_YtDlp.GetMainStreamUrl(fmt_idx)) {
+					flags |= MF_CHECKED | MFT_RADIOCHECK;
+				}
+				submenu.AppendMenuW(flags, id++, desc);
+				fmt_idx++;
+				lines++;
 			}
 		}
 
@@ -15592,7 +15833,7 @@ void CMainFrame::SetupNavChaptersSubMenu()
 
 				if (id != ID_NAVIGATE_CHAP_SUBITEM_START && i == 0) {
 					//pSub->AppendMenuW(MF_SEPARATOR | MF_ENABLED);
-					if (!m_BDPlaylists.empty() || m_youtubeUrllist.size() > 1) {
+					if (!m_BDPlaylists.empty() || m_YtDlp.GetFormatsCount() > 1) {
 						flags |= MF_MENUBARBREAK;
 					}
 				}
@@ -15931,15 +16172,23 @@ void CMainFrame::SetupRecentFilesSubMenu()
 			CString str(session.Path);
 
 			if (PathIsURLW(str)) {
-				if (session.Title.GetLength() && Youtube::CheckURL(str)) {
-					str.SetString(L"YouTube - " + session.Title);
-					EllipsisText(str, 100);
+				bool isUrl = true;
+				if (session.Title.GetLength()) {
+					LPCWSTR prefix = YT_DLP::CheckVideoURL(str);
+					if (prefix) {
+						str.Format(L"%s - %s", prefix, session.Title);
+						isUrl = false;
+					}
+					else if (s.bRecentFilesShowUrlTitle) {
+						str.SetString(L"URL - " + session.Title);
+						isUrl = false;
+					}
 				}
-				else if (s.bRecentFilesShowUrlTitle && session.Title.GetLength()) {
-					str.SetString(L"URL - " + session.Title);
-					EllipsisText(str, 100);
-				} else {
+
+				if (isUrl) {
 					EllipsisURL(str, 100);
+				} else {
+					EllipsisText(str, 100);
 				}
 			}
 			else {
@@ -16227,9 +16476,6 @@ void CMainFrame::AddTextPassThruFilter()
 				if (clsid != __uuidof(CNullTextRenderer)
 						&& clsid != GUIDFromCString(L"{04FE9017-F873-410E-871E-AB91661A4EF7}") // ffdshow video decoder
 						&& clsid != GUIDFromCString(L"{DBF9000E-F08C-4858-B769-C914A0FBB1D7}") // ffdshow subtitles filter
-#if ENABLE_ASSFILTERMOD
-						&& clsid != CLSID_AssFilterMod
-#endif
 				) {
 					continue;
 				}
@@ -16237,7 +16483,7 @@ void CMainFrame::AddTextPassThruFilter()
 
 			CComQIPtr<IBaseFilter> pTPTF = DNew CTextPassThruFilter(this);
 			CStringW name;
-			name.Format(L"TextPassThru%08zx", pTPTF.p);
+			name.Format(L"TextPassThru%p", pTPTF.p);
 			if (FAILED(m_pGB->AddFilter(pTPTF, name))) {
 				continue;
 			}
@@ -16332,7 +16578,7 @@ bool CMainFrame::LoadSubtitle(const CExtraFileItem& subItem, ISubStream **actual
 
 		if (!pSubStream) {
 			std::unique_ptr<CRenderedTextSubtitle> pRTS(DNew CRenderedTextSubtitle(&m_csSubLock));
-			if (pRTS->Open(fname, DEFAULT_CHARSET, subItem.GetTitle(), videoName) && pRTS->GetStreamCount() > 0) {
+			if (pRTS->Open(fname, ExpandCodePage(s.iSubtitleDefaultCodePage), s.bSubtitleAutoDetectCodePage, subItem.GetTitle(), videoName) && pRTS->GetStreamCount() > 0) {
 				pSubStream = pRTS.release();
 			}
 		}
@@ -16477,7 +16723,7 @@ void CMainFrame::SetSubtitle(ISubStream* pSubStream, int iSubtitleSel/* = -1*/, 
 				int nPos = 0;
 				inputRange = yuvMatrix.Tokenize(L".", nPos);
 				yuvMatrix = yuvMatrix.Mid(nPos);
-				if (yuvMatrix != L"601") {
+				if (yuvMatrix != L"2020" && yuvMatrix != L"601") {
 					yuvMatrix = L"709";
 				}
 			} else {
@@ -16829,7 +17075,7 @@ void CMainFrame::SeekTo(REFERENCE_TIME rtPos, bool bShowOSD/* = true*/)
 		CAppSettings& s = AfxGetAppSettings();
 		const bool bShowMilliSecs = s.bShowMilliSecs || m_wndSubresyncBar.IsWindowVisible();
 		m_wndStatusBar.SetStatusTimer(rtPos, stop, bShowMilliSecs, GetTimeFormat());
-		if (bShowOSD && stop > 0 && s.ShowOSD.SeekTime) {
+		if (bShowOSD && stop > 0 && s.ShowOSD.SeekTime && !s.bOSDRemainingTime) {
 			m_OSD.DisplayMessage(OSD_TOPLEFT, m_wndStatusBar.GetStatusTimer(), 1500);
 		}
 	}
@@ -18178,6 +18424,8 @@ afx_msg void CMainFrame::OnLanguage(UINT nID)
 		SetColorMenu();
 	}
 
+	m_wndStatusBar.SetMenu();
+
 	// Re-create Win 7 TaskBar preview button for change button hint
 	CreateThumbnailToolbar();
 
@@ -18352,16 +18600,23 @@ void CMainFrame::SendAPICommand(MPCAPI_COMMAND nCommand, LPCWSTR fmt, ...)
 	const CAppSettings& s = AfxGetAppSettings();
 
 	if (s.hMasterWnd) {
-		WCHAR buff[800] = {};
-
 		va_list args;
 		va_start(args, fmt);
-		vswprintf_s(buff, std::size(buff), fmt, args);
+
+		auto bufferSize = _vscwprintf(fmt, args);
+		if (bufferSize < 0) {
+			return;
+		}
+
+		bufferSize++;
+		auto buff = std::make_unique<wchar_t[]>(bufferSize);
+
+		vswprintf_s(buff.get(), bufferSize, fmt, args);
 
 		COPYDATASTRUCT CDS;
-		CDS.cbData = (wcslen (buff) + 1) * sizeof(WCHAR);
+		CDS.cbData = (wcslen(buff.get()) + 1) * sizeof(wchar_t);
 		CDS.dwData = nCommand;
-		CDS.lpData = (LPVOID)buff;
+		CDS.lpData = reinterpret_cast<LPVOID>(buff.get());
 
 		::SendMessageW(s.hMasterWnd, WM_COPYDATA, (WPARAM)GetSafeHwnd(), (LPARAM)&CDS);
 
@@ -18439,7 +18694,7 @@ void CMainFrame::SendNowPlayingToApi()
 
 					// build string
 					// DVD - xxxxx|currenttitle|numberofchapters|currentchapter|titleduration
-					author.Format(L"%d", Location.TitleNum);
+					author.Format(L"%u", Location.TitleNum);
 					description.Format(L"%u", ulNumOfChapters);
 					label.Format(L"%u", Location.ChapterNum);
 				}
@@ -19202,7 +19457,9 @@ LRESULT CMainFrame::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 
 			case IDTB_BUTTON5:
 				WINDOWPLACEMENT wp;
+				wp.length = sizeof(wp);
 				GetWindowPlacement(&wp);
+
 				if (wp.showCmd == SW_SHOWMINIMIZED) {
 					SendMessageW(WM_SYSCOMMAND, SC_RESTORE, -1);
 				}
@@ -19358,7 +19615,7 @@ BOOL CMainFrame::OpenBD(const CString& path, REFERENCE_TIME rtStart, BOOL bAddRe
 				CString infFile = bdmv_folder.Left(bdmv_folder.GetLength() - 5) + L"\\disc.inf";
 
 				if (::PathFileExistsW(infFile)) {
-					CTextFile cf(CTextFile::UTF8, CTextFile::ANSI);
+					CTextFile cf(CP_UTF8, CP_ACP);
 					if (cf.Open(infFile)) {
 						CString line;
 						while (cf.ReadString(line)) {
@@ -19380,7 +19637,7 @@ BOOL CMainFrame::OpenBD(const CString& path, REFERENCE_TIME rtStart, BOOL bAddRe
 						bdmt_xml_file = bdmv_folder + L"\\META\\DL\\bdmt_eng.xml";
 					}
 					if (::PathFileExistsW(bdmt_xml_file)) {
-						CTextFile cf(CTextFile::UTF8, CTextFile::ANSI);
+						CTextFile cf(CP_UTF8, CP_ACP);
 						if (cf.Open(bdmt_xml_file)) {
 							CString line;
 							while (cf.ReadString(line)) {
@@ -19684,80 +19941,73 @@ HRESULT CMainFrame::SetAudioPicture(BOOL show)
 
 		if (s.nAudioWindowMode == 1) {
 			// load image from DSMResource to show in preview & logo;
-			std::vector<LPCWSTR> mimeStrins = {
-				// available formats
-				L"image/jpeg",
-				L"image/jpg", // non-standard
-				L"image/png",
-				L"image/bmp",
-				// additional WIC components are needed
-				L"image/webp",
-				L"image/jxl",
-				L"image/heic",
-				L"image/avif",
-			};
-
 			BeginEnumFilters(m_pGB, pEF, pBF) {
-				if (CComQIPtr<IDSMResourceBag> pRB = pBF.p)
-					if (pRB && CheckMainFilter(pBF) && pRB->ResGetCount() > 0) {
-						for (DWORD i = 0; i < pRB->ResGetCount() && bLoadRes == false; i++) {
-							CComBSTR name, desc, mime;
-							BYTE* pData = nullptr;
-							DWORD len = 0;
-							if (SUCCEEDED(pRB->ResGet(i, &name, &desc, &mime, &pData, &len, nullptr))) {
-								CString mimeStr(mime);
-								mimeStr.Trim();
+				if (!CheckMainFilter(pBF)) {
+					continue;
+				}
 
-								if (std::find(mimeStrins.cbegin(), mimeStrins.cend(), mimeStr) != mimeStrins.cend()) {
-									hr = WicLoadImage(&m_pMainBitmap, true, pData, len);
-									if (SUCCEEDED(hr)) {
-										bLoadRes = true;
-									}
-									DLogIf(FAILED(hr), L"Loading image '%s' (%s) failed with error %s",
-										name, mime, HR2Str(hr));
+				if (CComQIPtr<IDSMResourceBag> pRB = pBF.p) {
+					for (DWORD i = 0; i < pRB->ResGetCount() && !bLoadRes; i++) {
+						CComBSTR name, desc, mime;
+						BYTE* pData = nullptr;
+						DWORD len = 0;
+						if (SUCCEEDED(pRB->ResGet(i, &name, &desc, &mime, &pData, &len, nullptr))) {
+							CString mimeStr(mime);
+							mimeStr.TrimLeft();
+
+							if (StartsWith(mimeStr, L"image/")) {
+								hr = WicLoadImage(&m_pMainBitmap, true, pData, len);
+								if (SUCCEEDED(hr)) {
+									bLoadRes = true;
 								}
-
-								CoTaskMemFree(pData);
+								DLogIf(FAILED(hr), L"Loading image '%s' (%s) failed with error %s",
+									name, mime, HR2Str(hr));
 							}
+
+							CoTaskMemFree(pData);
 						}
 					}
+				}
+				else if (CComQIPtr<IWMHeaderInfo> pWMHI = pBF.p) {
+					WORD streamNum = 0;
+					WMT_ATTR_DATATYPE type;
+					WORD length;
+
+					hr = pWMHI->GetAttributeByName(&streamNum, L"WM/Picture", &type, nullptr, &length);
+					if (SUCCEEDED(hr) && type == WMT_TYPE_BINARY && length > sizeof(WM_PICTURE)) {
+						std::vector<BYTE> value(length);
+						hr = pWMHI->GetAttributeByName(&streamNum, L"WM/Picture", &type, value.data(), &length);
+						if (SUCCEEDED(hr)) {
+							WM_PICTURE* wmpicture = (WM_PICTURE*)value.data();
+							hr = WicLoadImage(&m_pMainBitmap, true, wmpicture->pbData, wmpicture->dwDataLen);
+							if (SUCCEEDED(hr)) {
+								bLoadRes = true;
+							}
+							DLogIf(FAILED(hr), L"Loading image 'WM/Picture' (%s) failed with error %s",
+								wmpicture->pwszMIMEType, HR2Str(hr));
+						}
+					}
+				}
+
+				if (bLoadRes) {
+					break;
+				}
 			}
 			EndEnumFilters;
 
-			if (!bLoadRes && !m_youtubeFields.thumbnailUrl.IsEmpty()) {
-				CHTTPAsync HTTPAsync;
-				if (SUCCEEDED(HTTPAsync.Connect(m_youtubeFields.thumbnailUrl.GetString(), http::connectTimeout))) {
-					const auto contentLength = HTTPAsync.GetLenght();
-					if (contentLength) {
-						m_youtubeThumbnailData.resize(contentLength);
-						DWORD dwSizeRead = 0;
-						if (S_OK != HTTPAsync.Read((PBYTE)m_youtubeThumbnailData.data(), contentLength, dwSizeRead, http::readTimeout) || dwSizeRead != contentLength) {
-							m_youtubeThumbnailData.clear();
-						}
-					} else {
-						std::vector<char> tmp(16 * KILOBYTE);
-						for (;;) {
-							DWORD dwSizeRead = 0;
-							if (S_OK != HTTPAsync.Read((PBYTE)tmp.data(), tmp.size(), dwSizeRead, http::readTimeout)) {
-								break;
-							}
-
-							m_youtubeThumbnailData.insert(m_youtubeThumbnailData.end(), tmp.begin(), tmp.begin() + dwSizeRead);
-						}
-					}
-
-					if (!m_youtubeThumbnailData.empty()) {
-						hr = WicLoadImage(&m_pMainBitmap, true, m_youtubeThumbnailData.data(), m_youtubeThumbnailData.size());
-						if (SUCCEEDED(hr)) {
-							bLoadRes = true;
-						}
+			if (!bLoadRes && m_YtDlp.DownloadThumbnail()) {
+				auto pThumb = m_YtDlp.GetThumbnail();
+				if (pThumb) {
+					hr = WicLoadImage(&m_pMainBitmap, true, const_cast<BYTE*>(pThumb->data.Data()), pThumb->data.Bytes());
+					if (SUCCEEDED(hr)) {
+						bLoadRes = true;
 					}
 				}
 			}
 
 			if (!bLoadRes) {
 				// try to load image from file in the same dir that media file to show in preview & logo;
-				CString img_fname = GetCoverImgFromPath(m_strPlaybackRenderedPath);
+				CString img_fname = GetCoverImgFromPath(m_PlaybackInfo.RenderedPath);
 
 				if (!img_fname.IsEmpty()) {
 					hr = WicLoadImage(&m_pMainBitmap, true, img_fname.GetString());
@@ -19948,17 +20198,6 @@ void CMainFrame::CreateCaptureWindow()
 	}
 
 	m_CaptureWndBitmap = CreateCaptureDIB(x, y, w, h);
-}
-
-const CString CMainFrame::GetAltFileName()
-{
-	CString ret;
-	if (!m_youtubeFields.fname.IsEmpty()) {
-		ret = m_youtubeFields.fname;
-		FixFilename(ret);
-	}
-
-	return ret;
 }
 
 void CMainFrame::subChangeNotifyThreadStart()
@@ -20161,7 +20400,7 @@ void CMainFrame::MakeDVDLabel(CString path, CString& label, CString* pDVDlabel)
 
 CString CMainFrame::GetCurFileName()
 {
-	CString fn = !m_youtubeFields.fname.IsEmpty() ? m_wndPlaylistBar.GetCurFileName() : m_strPlaybackRenderedPath;
+	CString fn = m_YtDlp.GetFormatsCount() ? m_wndPlaylistBar.GetCurFileName() : m_PlaybackInfo.RenderedPath;
 
 	if (fn.IsEmpty() && m_pMainFSF) {
 		LPOLESTR pFN = nullptr;
@@ -20332,20 +20571,26 @@ REFTIME CMainFrame::GetAvgTimePerFrame(BOOL bUsePCAP/* = TRUE*/) const
 
 BOOL CMainFrame::OpenYoutubePlaylist(const CString& url, BOOL bOnlyParse/* = FALSE*/)
 {
-	if (AfxGetAppSettings().bYoutubeLoadPlaylist && Youtube::CheckPlaylist(url)) {
-		Youtube::YoutubePlaylist youtubePlaylist;
+	const CAppSettings& s = AfxGetAppSettings();
+
+	if (s.bYdlLoadPlaylist) {
+		CFileItemList playlist;
 		int idx_CurrentPlay = 0;
-		if (Youtube::Parse_Playlist(url, youtubePlaylist, idx_CurrentPlay)) {
+		const bool isYoutubePlaylist = Youtube::CheckYtPlaylistURL(url);
+
+		if (s.bYoutubePlaylistParser && isYoutubePlaylist) {
+			Youtube::Parse_Playlist(url, playlist, idx_CurrentPlay);
+		}
+		else if (isYoutubePlaylist || YT_DLP::CheckNonYtPlaylistURL(url)) {
+			YT_DLP::Parse_Playlist(url, playlist, idx_CurrentPlay);
+		}
+
+		if (playlist.size()) {
 			if (!bOnlyParse) {
 				m_wndPlaylistBar.Empty();
 			}
 
-			CFileItemList fis;
-			for (const auto& item : youtubePlaylist) {
-				CFileItem fi(item.url, item.title, item.duration);
-				fis.emplace_back(fi);
-			}
-			m_wndPlaylistBar.Append(fis);
+			m_wndPlaylistBar.Append(playlist);
 
 			if (!bOnlyParse) {
 				m_wndPlaylistBar.SetSelIdx(idx_CurrentPlay, true);
@@ -20949,8 +21194,12 @@ void CMainFrame::OnUpdateRepeatForever(CCmdUI* pCmdUI)
 
 void CMainFrame::SaveHistory()
 {
-	auto& historyFile = AfxGetMyApp()->m_HistoryFile;
 	auto& s = AfxGetAppSettings();
+	if (!s.bKeepHistory) {
+		return;
+	}
+
+	auto& historyFile = AfxGetMyApp()->m_HistoryFile;
 
 	if (GetPlaybackMode() == PM_FILE) {
 		if (s.bRememberFilePos && !m_bGraphEventComplete) {
@@ -20985,3 +21234,31 @@ void CMainFrame::SaveHistory()
 		historyFile.SaveSessionInfo(m_SessionInfo);
 	}
 }
+
+void CMainFrame::Run()
+{
+	if (m_pMC) {
+		m_pMC->Run();
+	}
+
+	m_CMediaControls.UpdateButtons();
+}
+
+void CMainFrame::Pause()
+{
+	if (m_pMC) {
+		m_pMC->Pause();
+	}
+
+	m_CMediaControls.UpdateButtons();
+}
+
+void CMainFrame::Stop()
+{
+	if (m_pMC) {
+		m_pMC->Stop();
+	}
+
+	m_CMediaControls.UpdateButtons();
+}
+

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -58,7 +58,6 @@ private:
 		COL_STYLE,
 		COL_FONT,
 		COL_CHARSET,
-		COL_UNICODE,
 		COL_LAYER,
 		COL_ACTOR,
 		COL_EFFECT,
@@ -126,6 +125,12 @@ public:
 	int FindNearestSub(REFERENCE_TIME& rtPos, bool bForward);
 	bool ShiftSubtitle(int nItem, long lValue, REFERENCE_TIME& rtPos);
 	bool SaveToDisk();
+
+	// Re-applies or strips the dark theme on the list to match the current "Use dark theme" state.
+	// The list is themed once in Create; without this it stays dark (dark header/border/background,
+	// light rows) after the theme is toggled off. Called from the Interface page's toggle handler.
+	void RefreshListDarkTheme();
+	void RefreshDarkTheme() override { __super::RefreshDarkTheme(); RefreshListDarkTheme(); }
 
 
 protected:

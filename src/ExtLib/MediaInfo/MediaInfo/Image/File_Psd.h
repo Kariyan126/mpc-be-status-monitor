@@ -39,7 +39,7 @@ public:
         Step_LayerAndMaskInformation,
         Step_ImageData,
     };
-    step Step;
+    step Step{ Step_ColorModeData };
 
 protected :
     //Buffer - File header
@@ -56,10 +56,12 @@ protected :
     void ImageResourcesBlock();
     void LayerAndMaskInformation();
     void ImageData();
+    void CopyrightFlag();
     void CaptionDigest();
     void IPTCNAA();
     void JPEGQuality();
     void Thumbnail();
+    void URL();
     void VersionInfo();
     void Thumbnail_New() { Thumbnail(); }
 

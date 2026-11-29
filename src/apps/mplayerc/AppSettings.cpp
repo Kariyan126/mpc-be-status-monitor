@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -23,7 +23,7 @@
 #include <d3d9types.h>
 #include "MiniDump.h"
 #include "Misc.h"
-#include "PlayerYouTube.h"
+#include "PlayerYtDlp.h"
 #include "PPageYoutube.h"
 #include "PPageFormats.h"
 #include "DSUtil/FileHandle.h"
@@ -157,6 +157,7 @@ CAppSettings::CAppSettings()
 	// Internal audio decoders
 	AudioFiltersKeys[ADEC_AAC]				= L"adec_aac";
 	AudioFiltersKeys[ADEC_AC3]				= L"adec_ac3";
+	AudioFiltersKeys[ADEC_AC4]				= L"adec_ac4";
 	AudioFiltersKeys[ADEC_ALAC]				= L"adec_alac";
 	AudioFiltersKeys[ADEC_ALS]				= L"adec_als";
 	AudioFiltersKeys[ADEC_AMR]				= L"adec_amr";
@@ -207,7 +208,7 @@ void CAppSettings::CreateCommands()
 	addcmd(ID_FILE_REOPEN,				IDS_AG_REOPEN,				'E', FCONTROL);
 
 	addcmd(ID_FILE_SAVE_COPY,			IDS_AG_SAVE_AS);
-	addcmd(ID_FILE_SAVE_IMAGE,			IDS_AG_SAVE_IMAGE,			'I', FALT);
+	addcmd(ID_FILE_SAVE_IMAGE,			IDS_AG_SAVE_IMAGE,			VK_F5, FCONTROL);
 	addcmd(ID_FILE_AUTOSAVE_IMAGE,		IDS_AG_AUTOSAVE_IMAGE,		VK_F5);
 	addcmd(ID_FILE_AUTOSAVE_DISPLAY,	IDS_AG_AUTOSAVE_DISPLAY,	VK_F5, FSHIFT);
 	addcmd(ID_COPY_IMAGE,				IDS_AG_COPY_IMAGE);
@@ -235,6 +236,7 @@ void CAppSettings::CreateCommands()
 	addcmd(ID_PLAY_RESETRATE,			IDS_AG_RESET_RATE,			'R',     FCONTROL);
 	addcmd(ID_PLAY_AUDIODELAY_PLUS,		IDS_AG_AUDIODELAY_PLUS,		VK_ADD);
 	addcmd(ID_PLAY_AUDIODELAY_MINUS,	IDS_AG_AUDIODELAY_MINUS,	VK_SUBTRACT);
+	addcmd(ID_PLAY_AUDIODELAY_ONOFF,	IDS_AG_AUDIODELAY_ONOFF);
 	addcmd(ID_PLAY_SEEKFORWARDSMALL,	IDS_AG_JUMP_FORWARD_1);
 	addcmd(ID_PLAY_SEEKBACKWARDSMALL,	IDS_AG_JUMP_BACKWARD_1);
 	addcmd(ID_PLAY_SEEKFORWARDMED,		IDS_AG_JUMP_FORWARD_2,		VK_RIGHT);
@@ -370,7 +372,7 @@ void CAppSettings::CreateCommands()
 
 	addcmd(ID_VIEW_TEARING_TEST,		IDS_AG_TEARING_TEST,		'T', FCONTROL);
 	addcmd(ID_VIEW_REMAINING_TIME,		IDS_MPLAYERC_98,			'I', FCONTROL);
-	addcmd(ID_OSD_LOCAL_TIME,			IDS_AG_OSD_LOCAL_TIME,		'I');
+	addcmd(ID_OSD_LOCAL_TIME,			IDS_AG_OSD_LOCAL_TIME,		'I', FALT);
 	addcmd(ID_OSD_FILE_NAME,			IDS_AG_OSD_FILE_NAME,		'I', FSHIFT);
 	addcmd(ID_SHADERS_1_ENABLE,			IDS_AG_SHADERS_1_ENABLE,	'P', FCONTROL);
 	addcmd(ID_SHADERS_2_ENABLE,			IDS_AG_SHADERS_2_ENABLE,	'P', FCONTROL|FALT);
@@ -382,11 +384,11 @@ void CAppSettings::CreateCommands()
 	addcmd(ID_SHIFT_SUB_UP,				IDS_MPLAYERC_103,			VK_PRIOR, FALT);
 	addcmd(ID_VIEW_DISPLAYSTATS,		IDS_AG_DISPLAY_STATS,		'J', FCONTROL);
 	addcmd(ID_VIEW_RESETSTATS,			IDS_AG_RESET_STATS,			'R', FCONTROL|FALT);
-	addcmd(ID_VIEW_VSYNC,				IDS_AG_VSYNC,				'V');
-	addcmd(ID_VIEW_VSYNCINTERNAL,		IDS_AG_VSYNCINTERNAL,		'V', FCONTROL|FALT);
-	addcmd(ID_VIEW_VSYNCOFFSET_DECREASE, IDS_AG_VSYNCOFFSET_DECREASE, VK_UP, FCONTROL|FALT);
-	addcmd(ID_VIEW_VSYNCOFFSET_INCREASE, IDS_AG_VSYNCOFFSET_INCREASE, VK_DOWN, FCONTROL|FALT);
-	addcmd(ID_VIEW_ENABLEFRAMETIMECORRECTION, IDS_AG_ENABLEFRAMETIMECORRECTION, 'C');
+	addcmd(ID_VIEW_VSYNC,				IDS_AG_VSYNC);
+	addcmd(ID_VIEW_VSYNCINTERNAL,		IDS_AG_VSYNCINTERNAL);
+	addcmd(ID_VIEW_VSYNCOFFSET_DECREASE, IDS_AG_VSYNCOFFSET_DECREASE);
+	addcmd(ID_VIEW_VSYNCOFFSET_INCREASE, IDS_AG_VSYNCOFFSET_INCREASE);
+	addcmd(ID_VIEW_ENABLEFRAMETIMECORRECTION, IDS_AG_ENABLEFRAMETIMECORRECTION);
 	addcmd(ID_SUB_DELAY_DEC,			IDS_AG_SUBDELAY_DEC,		VK_F1);
 	addcmd(ID_SUB_DELAY_INC,			IDS_AG_SUBDELAY_INC,		VK_F2);
 
@@ -408,6 +410,8 @@ void CAppSettings::CreateCommands()
 	addcmd(ID_MOVEWINDOWBYVIDEO_ONOFF, IDS_MOVEWINDOWBYVIDEO_ONOFF);
 
 	addcmd(ID_PLAYLIST_OPENFOLDER, IDS_PLAYLIST_OPENFOLDER);
+
+	addcmd(ID_FILE_LOAD_AUDIO, IDS_AG_LOAD_AUDIO);
 }
 
 CAppSettings::~CAppSettings()
@@ -486,12 +490,34 @@ void CAppSettings::ResetSettings()
 	fEnableWorkerThreadForOpening = true;
 	fReportFailedPins = true;
 
+	// Player
 	iMultipleInst = 1;
 	iTitleBarTextStyle = TEXTBAR_FILENAME;
 	iSeekBarTextStyle = TEXTBAR_TITLE;
 
-	iOnTop = 0;
+	bKeepHistory = true;
+	nHistoryEntriesMax = 200;
+	bRememberFilePos = false;
+	bRememberDVDPos = false;
+
+	bRecentFilesMenuEllipsis = true;
+	bRecentFilesShowUrlTitle = false;
+
+	bRememberPlaylistItems = true;
+	bSavePnSZoom = false;
+	dZoomX = 1.0;
+	dZoomY = 1.0;
 	bTrayIcon = false;
+	bHideCDROMsSubMenu = false;
+	dwPriority = NORMAL_PRIORITY_CLASS;
+
+	iNetworkTimeout = APP_NETTIMEOUT_DEF;
+	iNetworkReceiveTimeout = APP_NETRECEIVETIMEOUT_DEF;
+	http::connectTimeout = iNetworkTimeout * 1000;
+	http::readTimeout = iNetworkReceiveTimeout * 1000;
+	//
+
+	iOnTop = 0;
 	fShowBarsWhenFullScreen = true;
 	nShowBarsWhenFullScreenTimeOut = 0;
 
@@ -510,6 +536,7 @@ void CAppSettings::ResetSettings()
 
 	fExitAfterPlayback = false;
 	bCloseFileAfterPlayback = false;
+	bCloseFileAfterPlaybackAndMinimize = false;
 	fNextInDirAfterPlayback = false;
 	fNextInDirAfterPlaybackLooped = false;
 	fDontUseSearchInFolder = false;
@@ -536,18 +563,8 @@ void CAppSettings::ResetSettings()
 	fExitFullScreenAtTheEnd = true;
 	fExitFullScreenAtFocusLost = false;
 	fRestoreResAfterExit = true;
-	bSavePnSZoom = false;
-	dZoomX = 1.0;
-	dZoomY = 1.0;
 	sizeAspectRatio.cx = 0;
 	sizeAspectRatio.cy = 0;
-
-	bKeepHistory = true;
-	bRecentFilesMenuEllipsis = true;
-	bRecentFilesShowUrlTitle = false;
-	nHistoryEntriesMax = 200;
-	bRememberDVDPos = false;
-	bRememberFilePos = false;
 
 	// Window size
 	nStartupWindowMode = STARTUPWND_DEFAULT;
@@ -564,7 +581,6 @@ void CAppSettings::ResetSettings()
 	bSnapToDesktopEdges = false;
 
 	bShufflePlaylistItems = false;
-	bRememberPlaylistItems = true;
 	bHidePlaylistFullScreen = false;
 	bShowPlaylistTooltip = true;
 	bShowPlaylistSearchBar = true;
@@ -599,14 +615,12 @@ void CAppSettings::ResetSettings()
 	fAutoReloadExtSubtitles = false;
 	fUseSybresync = false;
 	strSubtitlePaths = DEFAULT_SUBTITLE_PATHS;
+	iSubtitleDefaultCodePage = CP_ACP;
+	bSubtitleAutoDetectCodePage = false;
 
 	fUseDefaultSubtitlesStyle = false;
 
 	iBufferDuration = APP_BUFDURATION_DEF;
-	iNetworkTimeout = APP_NETTIMEOUT_DEF;
-	iNetworkReceiveTimeout = APP_NETRECEIVETIMEOUT_DEF;
-	http::connectTimeout = iNetworkTimeout * 1000;
-	http::readTimeout = iNetworkReceiveTimeout * 1000;
 
 	bAudioMixer = false;
 	nAudioMixerLayout = SPK_STEREO;
@@ -633,8 +647,6 @@ void CAppSettings::ResetSettings()
 	// Keys
 	strWinLircAddr = L"127.0.0.1:8765";
 	bWinLirc = false;
-	strUIceAddr = L"127.0.0.1:1234";
-	bUIce = false;
 	bGlobalMedia = false;
 	ZeroMemory(AccelTblColWidths, sizeof(AccelTblColWidths));
 
@@ -651,6 +663,9 @@ void CAppSettings::ResetSettings()
 	MouseWheelRight     = { 0, 0, 0, 0 };
 	bMouseLeftClickOpenRecent = false;
 	bMouseEasyMove      = true;
+	bMouseLeftLongPressSpeed      = false;
+	nMouseLeftLongPressSpeedRate  = 2;
+	nMouseLeftLongPressSpeedDelay = 300;
 
 	bUseDarkTheme = true;
 	nThemeBrightness = 15;
@@ -658,8 +673,8 @@ void CAppSettings::ResetSettings()
 	nThemeGreen = 255;
 	nThemeBlue  = 255;
 	bDarkMenu = true;
-	bDarkMenuBlurBehind = false;
 	bDarkTitle = true;
+	bDarkDialogs = false;
 
 	ShowOSD.Enable = 1;
 	bOSDRemainingTime = false;
@@ -702,9 +717,6 @@ void CAppSettings::ResetSettings()
 	nLogoId = DEF_LOGO;
 	bLogoExternal = false;
 
-	bHideCDROMsSubMenu = false;
-
-	dwPriority = NORMAL_PRIORITY_CLASS;
 	fLaunchfullscreen = false;
 
 	fEnableWebServer = false;
@@ -752,6 +764,7 @@ void CAppSettings::ResetSettings()
 	fMiniDump = false;
 	CMiniDump::SetState(fMiniDump);
 	strFFmpegExePath = L"ffmpeg.exe";
+	bFFmpegMerge = false;
 
 	fLCDSupport = false;
 	bWinMediaControls = false;
@@ -793,19 +806,17 @@ void CAppSettings::ResetSettings()
 
 	strLastOpenFilterDir.Empty();
 
-	bYoutubePageParser   = true;
-	YoutubeFormat.vfmt   = Youtube::y_webm_vp9;
-	YoutubeFormat.res    = 720;
-	YoutubeFormat.fps60  = false;
-	YoutubeFormat.hdr    = false;
-	YoutubeFormat.afmt   = Youtube::y_webm_opus;
-	strYoutubeAudioLang  = CPPageYoutube::GetDefaultLanguageCode();
-	bYoutubeLoadPlaylist = false;
-
-	bYDLEnable = true;
-	strYDLExePath = L"yt-dlp.exe";
-	iYDLMaxHeight = 720;
-	bYDLMaximumQuality = false;
+	bYdlEnable       = false;
+	strYdlExePath    = DEFAULT_YTDLP_EXE;
+	iYdlVcodec       = YT_DLP::vcodec_vp9;
+	iYdlAcodec       = YT_DLP::acodec_opus;
+	iYdlMaxHeight    = 720;
+	bYdlHighFps      = false;
+	bYdlHDR          = false;
+	bYdlHighBitrate  = false;
+	strYdlAudioLang  = CPPageYoutube::GetDefaultLanguageCode();
+	bYdlLoadPlaylist = false;
+	bYoutubePlaylistParser = false;
 
 	strAceStreamAddress = L"http://127.0.0.1:6878/ace/getstream?id=%s";
 	strTorrServerAddress = L"http://127.0.0.1:8090/stream/fname?link=%s&index=1&m3u";
@@ -820,8 +831,6 @@ void CAppSettings::ResetSettings()
 	tUpdaterLastCheck = 0;
 
 	bPasteClipboardURL = false;
-
-	youtubeSignatureCache.clear();
 
 	ZeroMemory(HistoryColWidths, sizeof(HistoryColWidths));
 
@@ -847,9 +856,50 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	if (iLanguage < 0) {
 		iLanguage = CMPlayerCApp::GetDefLanguage();
 	}
+	// Read the dark-theme flag before SetLanguage: SetLanguage may pop the "language pack will not
+	// work with this version" message box, and DarkTheme::IsActive() must already reflect the user's
+	// saved preference for that box to be themed (bUseDarkTheme is otherwise not read until further
+	// below, so at this point it would still hold the ResetSettings default). Harmless duplicate read.
+	profile.ReadBool(IDS_R_THEME, IDS_RS_USEDARKTHEME, bUseDarkTheme);
 	CMPlayerCApp::SetLanguage(iLanguage, false);
 
 	FiltersPriority.LoadSettings();
+
+	// Player
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_MULTIINST, iMultipleInst, 0, 2);
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_TITLEBARTEXT, iTitleBarTextStyle, TEXTBAR_EMPTY, TEXTBAR_FULLPATH);
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_SEEKBARTEXT, iSeekBarTextStyle, TEXTBAR_EMPTY, TEXTBAR_FULLPATH);
+
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_KEEPHISTORY, bKeepHistory);
+	profile.ReadUInt(IDS_R_SETTINGS, IDS_RS_HISTORY_ENTRIES_MAX, nHistoryEntriesMax, 100, 900);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_REMEMBER_FILEPOS, bRememberFilePos);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_REMEMBER_DVDPOS, bRememberDVDPos);
+
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_NUMBER, iRecentFilesNumber, APP_RECENTFILES_MIN, APP_RECENTFILES_MAX);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_MENU_ELLIPSIS, bRecentFilesMenuEllipsis);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_SHOW_URL_TITLE, bRecentFilesShowUrlTitle);
+
+	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_REMEMBERMAIN, bRememberPlaylistItems);
+	if (profile.ReadString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM, str)
+		&& swscanf_s(str, L"%f,%f", &dZoomX, &dZoomY) == 2
+		&& dZoomX >= 0.2 && dZoomX <= 5.0
+		&& dZoomY >= 0.2 && dZoomY <= 5.0) {
+		bSavePnSZoom = true;
+	} else {
+		bSavePnSZoom = false;
+		dZoomX = 1.0;
+		dZoomY = 1.0;
+	}
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_TRAYICON, bTrayIcon);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_HIDECDROMSSUBMENU, bHideCDROMsSubMenu);
+	profile.ReadUInt(IDS_R_SETTINGS, IDS_RS_PRIORITY, *(unsigned*)&dwPriority);
+	::SetPriorityClass(::GetCurrentProcess(), dwPriority);
+
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_NETWORKTIMEOUT, iNetworkTimeout, APP_NETTIMEOUT_MIN, APP_NETTIMEOUT_MAX);
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_NETRECEIVETIMEOUT, iNetworkReceiveTimeout, APP_NETRECEIVETIMEOUT_MIN, APP_NETRECEIVETIMEOUT_MAX);
+	http::connectTimeout = iNetworkTimeout * 1000;
+	http::readTimeout = iNetworkReceiveTimeout * 1000;
+	//
 
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTIONMENU, iCaptionMenuMode, MODE_SHOWCAPTIONMENU, MODE_BORDERLESS);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_HIDENAVIGATION, fHideNavigation);
@@ -866,7 +916,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_REWIND, fRewind);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_VOLUME_STEP, nVolumeStep, 1, 10);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_SPEED_STEP, nSpeedStep);
-	nSpeedStep = discard(nSpeedStep, 0, { 1, 5, 10, 20, 25, 50, 100 });
+	nSpeedStep = discard(nSpeedStep, 0, g_SpeedSteps);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_SPEED_NOTRESET, bSpeedNotReset);
 
 	m_VRSettings.Load();
@@ -889,13 +939,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_ENABLEWORKERTHREADFOROPENING, fEnableWorkerThreadForOpening);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_REPORTFAILEDPINS, fReportFailedPins);
 
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_MULTIINST, iMultipleInst, 0, 2);
-
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_TITLEBARTEXT, iTitleBarTextStyle, TEXTBAR_EMPTY, TEXTBAR_FULLPATH);
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_SEEKBARTEXT, iSeekBarTextStyle, TEXTBAR_EMPTY, TEXTBAR_FULLPATH);
-
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_ONTOP, iOnTop, 0, 3);
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_TRAYICON, bTrayIcon);
 
 	// Prevent Minimize when in Fullscreen mode on non default monitor
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_PREVENT_MINIMIZE, fPreventMinimize);
@@ -905,6 +949,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_EXIT_AFTER_PB, fExitAfterPlayback);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_CLOSE_FILE_AFTER_PB, bCloseFileAfterPlayback);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_CLOSE_FILE_AFTER_PB_AND_MINIMIZE, bCloseFileAfterPlaybackAndMinimize);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_NEXT_AFTER_PB, fNextInDirAfterPlayback);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_NEXT_AFTER_PB_LOOPED, fNextInDirAfterPlaybackLooped);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_NO_SEARCH_IN_FOLDER, fDontUseSearchInFolder);
@@ -917,17 +962,6 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_LAST_OPEN_DIR, strLastOpenDir);
 	// Last Saved Playlist Dir
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_LAST_SAVED_PLAYLIST_DIR, strLastSavedPlaylistDir);
-
-	if (profile.ReadString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM, str)
-			&& swscanf_s(str, L"%f,%f", &dZoomX, &dZoomY) == 2
-			&& dZoomX >= 0.2 && dZoomX <= 5.0
-			&& dZoomY >= 0.2 && dZoomY <= 5.0) {
-		bSavePnSZoom = true;
-	} else {
-		bSavePnSZoom = false;
-		dZoomX = 1.0;
-		dZoomY = 1.0;
-	}
 
 	// Window size
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_WINDOWMODESTARTUP, nStartupWindowMode, STARTUPWND_DEFAULT, STARTUPWND_SPECIFIED);
@@ -955,21 +989,14 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_SNAPTODESKTOPEDGES, bSnapToDesktopEdges);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_WINDOWMODEPLAYBACK, nPlaybackWindowMode, PLAYBACKWND_NONE, PLAYBACKWND_FITSCREENLARGER);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_AUTOSCALEFACTOR, nAutoScaleFactor);
-	nAutoScaleFactor = discard(nAutoScaleFactor, 100, { 50, 100, 200 });
+	nAutoScaleFactor = discard(nAutoScaleFactor, 100, g_AutoScaleFactors);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR, nAutoFitFactor, 20, 80);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_RESETWINDOWAFTERCLOSINGFILE, bResetWindowAfterClosingFile);
 
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_ASPECTRATIO_X, *(int*)&sizeAspectRatio.cx);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_ASPECTRATIO_Y, *(int*)&sizeAspectRatio.cy);
 
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_KEEPHISTORY, bKeepHistory);
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_NUMBER, iRecentFilesNumber, APP_RECENTFILES_MIN, APP_RECENTFILES_MAX);
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_MENU_ELLIPSIS, bRecentFilesMenuEllipsis);
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_SHOW_URL_TITLE, bRecentFilesShowUrlTitle);
-	profile.ReadUInt(IDS_R_SETTINGS, IDS_RS_HISTORY_ENTRIES_MAX, nHistoryEntriesMax, 100, 900);
-
 	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHUFFLE, bShufflePlaylistItems);
-	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_REMEMBERMAIN, bRememberPlaylistItems);
 	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_HIDEINFULLSCREEN, bHidePlaylistFullScreen);
 	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHOWPTOOLTIP, bShowPlaylistTooltip);
 	profile.ReadBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHOWSEARCHBAR, bShowPlaylistSearchBar);
@@ -1001,14 +1028,12 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_AUTORELOADEXTSUBTITLES, fAutoReloadExtSubtitles);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_USE_SUBRESYNC, fUseSybresync);
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_SUBTITLEPATHS, strSubtitlePaths);
+	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_SUBTITLE_DEFAULT_CODEPAGE, iSubtitleDefaultCodePage);
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_SUBTITLE_AUTODETECTCODEPAGE, bSubtitleAutoDetectCodePage);
 
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_USEDEFAULTSUBTITLESSTYLE, fUseDefaultSubtitlesStyle);
 
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_BUFFERDURATION, iBufferDuration, APP_BUFDURATION_MIN, APP_BUFDURATION_MAX);
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_NETWORKTIMEOUT, iNetworkTimeout, APP_NETTIMEOUT_MIN, APP_NETTIMEOUT_MAX);
-	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_NETRECEIVETIMEOUT, iNetworkReceiveTimeout, APP_NETRECEIVETIMEOUT_MIN, APP_NETRECEIVETIMEOUT_MAX);
-	http::connectTimeout = iNetworkTimeout * 1000;
-	http::readTimeout = iNetworkReceiveTimeout * 1000;
 
 	// Audio
 	profile.ReadInt(IDS_R_AUDIO, IDS_RS_VOLUME, nVolume, 0, 100);
@@ -1196,12 +1221,10 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	for (size_t i = 0; i < Accel.size(); i++) {
 		Accel[i] = wmcmds[i];
 	}
-	hAccel = CreateAcceleratorTableW(Accel.data(), Accel.size());
+	hAccel = HandlerForCreateAcceleratorTable(Accel);
 
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_WINLIRCADDR, strWinLircAddr);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_WINLIRC, bWinLirc);
-	profile.ReadString(IDS_R_SETTINGS, IDS_RS_UICEADDR, strUIceAddr);
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_UICE, bUIce);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_GLOBALMEDIA, bGlobalMedia);
 
 	// Mouse
@@ -1243,6 +1266,11 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	}
 	profile.ReadBool(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT_OPENRECENT, bMouseLeftClickOpenRecent);
 	profile.ReadBool(IDS_R_MOUSE, IDS_RS_MOUSE_EASYMOVE, bMouseEasyMove);
+	profile.ReadBool(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED, bMouseLeftLongPressSpeed);
+	profile.ReadInt(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_RATE, nMouseLeftLongPressSpeedRate);
+	nMouseLeftLongPressSpeedRate = discard(nMouseLeftLongPressSpeedRate, 2, 2, 8);
+	profile.ReadInt(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_DELAY, nMouseLeftLongPressSpeedDelay);
+	nMouseLeftLongPressSpeedDelay = discard(nMouseLeftLongPressSpeedDelay, 300, g_LongPressDelays);
 
 	// OSD
 	profile.ReadUInt(IDS_R_OSD, IDS_RS_SHOWOSD, ShowOSD.value);
@@ -1271,8 +1299,8 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadHex32(IDS_R_THEME, IDS_RS_TOOLBARCOLORFACE, *(unsigned*)&clrFaceABGR);
 	profile.ReadHex32(IDS_R_THEME, IDS_RS_TOOLBARCOLOROUTLINE, *(unsigned*)&clrOutlineABGR);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKMENU, bDarkMenu);
-	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKMENU_BLURBEHIND, bDarkMenuBlurBehind);
 	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKTITLE, bDarkTitle);
+	profile.ReadBool(IDS_R_THEME, IDS_RS_DARKDIALOGS, bDarkDialogs);
 
 	// FullScreen
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_LAUNCHFULLSCREEN, fLaunchfullscreen);
@@ -1342,11 +1370,6 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_LOGOFILE, strLogoFileName);
 	profile.ReadInt(IDS_R_SETTINGS, IDS_RS_LOGOID, nLogoId);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_LOGOEXT, bLogoExternal);
-
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_HIDECDROMSSUBMENU, bHideCDROMsSubMenu);
-
-	profile.ReadUInt(IDS_R_SETTINGS, IDS_RS_PRIORITY, *(unsigned*)&dwPriority);
-	::SetPriorityClass(::GetCurrentProcess(), dwPriority);
 
 	profile.ReadBool(IDS_R_WEBSERVER, IDS_RS_ENABLEWEBSERVER, fEnableWebServer);
 	profile.ReadInt(IDS_R_WEBSERVER, IDS_RS_WEBSERVERPORT, nWebServerPort, 1, 65535);
@@ -1426,9 +1449,7 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_FFMPEG_EXEPATH, strFFmpegExePath);
 	strFFmpegExePath.Trim();
-
-	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_EXEPATH, strYDLExePath);
-	strYDLExePath.Trim();
+	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_FFMPEG_MERGE, bFFmpegMerge);
 
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_LCD_SUPPORT, fLCDSupport);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_WINMEDIACONTROLS, bWinMediaControls);
@@ -1475,46 +1496,36 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 		m_DVBChannels.emplace_back(Channel);
 	}
 
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_DVDPOS, bRememberDVDPos);
-	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_FILEPOS, bRememberFilePos);
-
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_REMAINING_TIME, bRemainingTime);
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_SHOW_ZERO_HOURS, bShowZeroHours);
 
 	profile.ReadString(IDS_R_SETTINGS, IDS_RS_LAST_OPEN_FILTER_DIR, strLastOpenFilterDir);
 
 	// OnlineServices
-	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_PAGEPARSER, bYoutubePageParser);
-	str.Empty();
-	if (profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_VIDEOFORMAT, str)) {
-		YoutubeFormat.vfmt =
-			(str == L"H264") ? Youtube::y_mp4_avc
-			: (str == L"AV1") ? Youtube::y_mp4_av1
-			: Youtube::y_webm_vp9;
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_ENABLE, bYdlEnable);
+	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_EXEPATH, strYdlExePath);
+	strYdlExePath.Trim();
+	if (profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_VCODEC, str)) {
+		iYdlVcodec =
+			(str == L"H264") ? YT_DLP::vcodec_h264
+			: (str == L"AV1") ? YT_DLP::vcodec_av1
+			: YT_DLP::vcodec_vp9;
 	}
-	profile.ReadInt(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_RESOLUTION, YoutubeFormat.res);
-	YoutubeFormat.res = discard(YoutubeFormat.res, 720, s_CommonVideoHeights);
-	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_60FPS, YoutubeFormat.fps60);
-	if (YoutubeFormat.fps60) {
-		profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_HDR, YoutubeFormat.hdr);
-	} else {
-		YoutubeFormat.hdr = false;
+	if (profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_ACODEC, str)) {
+		iYdlAcodec =
+			(str == L"AAC") ? YT_DLP::acodec_aac
+			: YT_DLP::acodec_opus;
 	}
-	str.Empty();
-	if (profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_AUDIOFORMAT, str)) {
-		YoutubeFormat.afmt =
-			(str == L"AAC") ? Youtube::y_mp4_aac
-			: Youtube::y_webm_opus;
-	}
-	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_AUDIOLANGUAGE, strYoutubeAudioLang);
-	strYoutubeAudioLang.Trim();
-	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_LOAD_PLAYLIST, bYoutubeLoadPlaylist);
-	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_ENABLE, bYDLEnable);
-	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_EXEPATH, strYDLExePath);
-	strYDLExePath.Trim();
-	profile.ReadInt(IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXHEIGHT, iYDLMaxHeight);
-	iYDLMaxHeight = discard(iYDLMaxHeight, 720, s_CommonVideoHeights);
-	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXIMUM_QUALITY, bYDLMaximumQuality);
+	profile.ReadInt(IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXHEIGHT, iYdlMaxHeight);
+	iYdlMaxHeight = discard(iYdlMaxHeight, 720, g_CommonVideoHeights);
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_HIGHFPS, bYdlHighFps);
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_HDR, bYdlHDR);
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_HIGHBITRATE, bYdlHighBitrate);
+	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_YDL_AUDIOLANGUAGE, strYdlAudioLang);
+	strYdlAudioLang.Trim();
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_PLAYLIST, bYdlLoadPlaylist);
+	profile.ReadBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_PLAYLIST_PARSER, bYoutubePlaylistParser);
+
 	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_ACESTREAM_ADDRESS, strAceStreamAddress);
 	profile.ReadString(IDS_R_ONLINESERVICES, IDS_RS_TORRSERVER_ADDRESS, strTorrServerAddress);
 
@@ -1528,14 +1539,6 @@ void CAppSettings::LoadSettings(bool bForce/* = false*/)
 	profile.ReadInt64(IDS_R_UPDATER, IDS_RS_UPDATER_LAST_CHECK, tUpdaterLastCheck);
 
 	profile.ReadBool(IDS_R_SETTINGS, IDS_RS_PASTECLIPBOARDURL, bPasteClipboardURL);
-
-	std::vector<CStringW> valuenames;
-	profile.EnumValueNames(IDS_R_YOUTUBECACHE, valuenames);
-	for (const auto& name : valuenames) {
-		CString value;
-		profile.ReadString(IDS_R_YOUTUBECACHE, name, value);
-		youtubeSignatureCache[name] = value;
-	}
 
 	// Dialogs
 
@@ -1595,6 +1598,37 @@ void CAppSettings::SaveSettings()
 
 	FiltersPriority.SaveSettings();
 
+	// Player
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_MULTIINST, iMultipleInst);
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_TITLEBARTEXT, iTitleBarTextStyle);
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_SEEKBARTEXT, iSeekBarTextStyle);
+
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_KEEPHISTORY, bKeepHistory);
+	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_HISTORY_ENTRIES_MAX, nHistoryEntriesMax);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_REMEMBER_FILEPOS, bRememberFilePos);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_REMEMBER_DVDPOS, bRememberDVDPos);
+
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_NUMBER, iRecentFilesNumber);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_MENU_ELLIPSIS, bRecentFilesMenuEllipsis);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_SHOW_URL_TITLE, bRecentFilesShowUrlTitle);
+
+	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_REMEMBERMAIN, bRememberPlaylistItems);
+	if (bSavePnSZoom) {
+		str.Format(L"%.3f,%.3f", dZoomX, dZoomY);
+		profile.WriteString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM, str);
+	} else {
+		profile.DeleteValue(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM);
+	}
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_TRAYICON, bTrayIcon);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_HIDECDROMSSUBMENU, bHideCDROMsSubMenu);
+	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_PRIORITY, dwPriority);
+
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_NETWORKTIMEOUT, iNetworkTimeout);
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_NETRECEIVETIMEOUT, iNetworkReceiveTimeout);
+	http::connectTimeout = iNetworkTimeout * 1000;
+	http::readTimeout = iNetworkReceiveTimeout * 1000;
+	//
+
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTIONMENU, iCaptionMenuMode);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_HIDENAVIGATION, fHideNavigation);
 	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_CONTROLSTATE, nCS);
@@ -1612,28 +1646,10 @@ void CAppSettings::SaveSettings()
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_SPEED_STEP, nSpeedStep);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_SPEED_NOTRESET, bSpeedNotReset);
 
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_MULTIINST, iMultipleInst);
-
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_TITLEBARTEXT, iTitleBarTextStyle);
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_SEEKBARTEXT, iSeekBarTextStyle);
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_ONTOP, iOnTop);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_TRAYICON, bTrayIcon);
-
-	if (bSavePnSZoom) {
-		str.Format(L"%.3f,%.3f", dZoomX, dZoomY);
-		profile.WriteString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM, str);
-	} else {
-		profile.DeleteValue(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM);
-	}
 
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_ASPECTRATIO_X, sizeAspectRatio.cx);
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_ASPECTRATIO_Y, sizeAspectRatio.cy);
-
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_KEEPHISTORY, bKeepHistory);
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_NUMBER, iRecentFilesNumber);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_MENU_ELLIPSIS, bRecentFilesMenuEllipsis);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_RECENT_FILES_SHOW_URL_TITLE, bRecentFilesShowUrlTitle);
-	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_HISTORY_ENTRIES_MAX, nHistoryEntriesMax);
 
 	// Window size
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_WINDOWMODESTARTUP, nStartupWindowMode);
@@ -1653,7 +1669,6 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_RESETWINDOWAFTERCLOSINGFILE, bResetWindowAfterClosingFile);
 
 	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHUFFLE, bShufflePlaylistItems);
-	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_REMEMBERMAIN, bRememberPlaylistItems);
 	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_HIDEINFULLSCREEN, bHidePlaylistFullScreen);
 	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHOWPTOOLTIP, bShowPlaylistTooltip);
 	profile.WriteBool(IDS_RS_PLAYLIST, IDS_RS_PLAYLIST_SHOWSEARCHBAR, bShowPlaylistSearchBar);
@@ -1706,7 +1721,9 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_AUTORELOADEXTSUBTITLES, fAutoReloadExtSubtitles);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_USE_SUBRESYNC, fUseSybresync);
 	profile.WriteString(IDS_R_SETTINGS, IDS_RS_SUBTITLEPATHS, strSubtitlePaths);
+	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_SUBTITLE_DEFAULT_CODEPAGE, iSubtitleDefaultCodePage);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_USEDEFAULTSUBTITLESSTYLE, fUseDefaultSubtitlesStyle);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_SUBTITLE_AUTODETECTCODEPAGE, bSubtitleAutoDetectCodePage);
 
 	// Audio
 	profile.WriteInt(IDS_R_AUDIO, IDS_RS_VOLUME, nVolume);
@@ -1734,10 +1751,6 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_AUDIO, IDS_RS_AUDIOFILTERS_NOTFORSTEREO, bAudioFiltersNotForStereo);
 
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_BUFFERDURATION, iBufferDuration);
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_NETWORKTIMEOUT, iNetworkTimeout);
-	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_NETRECEIVETIMEOUT, iNetworkReceiveTimeout);
-	http::connectTimeout = iNetworkTimeout * 1000;
-	http::readTimeout = iNetworkReceiveTimeout * 1000;
 
 	// Prevent Minimize when in Fullscreen mode on non default monitor
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_PREVENT_MINIMIZE, fPreventMinimize);
@@ -1747,7 +1760,8 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_WIN7TASKBAR, fUseWin7TaskBar);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_EXIT_AFTER_PB, fExitAfterPlayback);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_CLOSE_FILE_AFTER_PB, bCloseFileAfterPlayback);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NEXT_AFTER_PB, fNextInDirAfterPlayback);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_CLOSE_FILE_AFTER_PB_AND_MINIMIZE, bCloseFileAfterPlaybackAndMinimize);
+		profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NEXT_AFTER_PB, fNextInDirAfterPlayback);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NEXT_AFTER_PB_LOOPED, fNextInDirAfterPlaybackLooped);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_NO_SEARCH_IN_FOLDER, fDontUseSearchInFolder);
 
@@ -1792,6 +1806,7 @@ void CAppSettings::SaveSettings()
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_MINI_DUMP, fMiniDump);
 
 	profile.WriteString(IDS_R_SETTINGS, IDS_RS_FFMPEG_EXEPATH, strFFmpegExePath);
+	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_FFMPEG_MERGE, bFFmpegMerge);
 
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_LCD_SUPPORT, fLCDSupport);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_WINMEDIACONTROLS, bWinMediaControls);
@@ -1832,10 +1847,6 @@ void CAppSettings::SaveSettings()
 		iChannel++;
 	}
 
-	// playback positions for last played DVDs
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_DVDPOS, bRememberDVDPos);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_FILEPOS, bRememberFilePos);
-
 	profile.DeleteSection(IDS_R_PNSPRESETS);
 	for (int i = 0, j = m_pnspresets.GetCount(); i < j; i++) {
 		str.Format(L"Preset%d", i);
@@ -1850,7 +1861,7 @@ void CAppSettings::SaveSettings()
 		if (wc.IsModified()) {
 			str.Format(L"CommandMod%u", n);
 			CString str2;
-			str2.Format(L"%d %x %x \"%S\" %d %u %u %u",
+			str2.Format(L"%d %x %x \"%hs\" %d %u %u %u",
 						wc.cmd, wc.fVirt, wc.key,
 						wc.rmcmd, wc.rmrepcnt,
 						wc.mouse, wc.appcmd, wc.mouseFS);
@@ -1861,8 +1872,6 @@ void CAppSettings::SaveSettings()
 
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_WINLIRC, bWinLirc);
 	profile.WriteString(IDS_R_SETTINGS, IDS_RS_WINLIRCADDR, strWinLircAddr);
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_UICE, bUIce);
-	profile.WriteString(IDS_R_SETTINGS, IDS_RS_UICEADDR, strUIceAddr);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_GLOBALMEDIA, bGlobalMedia);
 
 	// Mouse
@@ -1888,6 +1897,9 @@ void CAppSettings::SaveSettings()
 	profile.WriteString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_RIGHT, str);
 	profile.WriteBool(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT_OPENRECENT, bMouseLeftClickOpenRecent);
 	profile.WriteBool(IDS_R_MOUSE, IDS_RS_MOUSE_EASYMOVE, bMouseEasyMove);
+	profile.WriteBool(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED, bMouseLeftLongPressSpeed);
+	profile.WriteInt(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_RATE, nMouseLeftLongPressSpeedRate);
+	profile.WriteInt(IDS_R_MOUSE, IDS_RS_MOUSE_LONGPRESS_LEFT_SPEED_DELAY, nMouseLeftLongPressSpeedDelay);
 
 	// OSD
 	profile.WriteUInt(IDS_R_OSD, IDS_RS_SHOWOSD, ShowOSD.value);
@@ -1912,8 +1924,8 @@ void CAppSettings::SaveSettings()
 	profile.WriteHex32(IDS_R_THEME, IDS_RS_TOOLBARCOLORFACE, clrFaceABGR);
 	profile.WriteHex32(IDS_R_THEME, IDS_RS_TOOLBARCOLOROUTLINE, clrOutlineABGR);
 	profile.WriteBool(IDS_R_THEME, IDS_RS_DARKMENU, bDarkMenu);
-	profile.WriteBool(IDS_R_THEME, IDS_RS_DARKMENU_BLURBEHIND, bDarkMenuBlurBehind);
 	profile.WriteBool(IDS_R_THEME, IDS_RS_DARKTITLE, bDarkTitle);
+	profile.WriteBool(IDS_R_THEME, IDS_RS_DARKDIALOGS, bDarkDialogs);
 
 	// FullScreen
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_LAUNCHFULLSCREEN, fLaunchfullscreen);
@@ -1971,10 +1983,6 @@ void CAppSettings::SaveSettings()
 	profile.WriteInt(IDS_R_SETTINGS, IDS_RS_LOGOID, nLogoId);
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_LOGOEXT, bLogoExternal);
 
-	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_HIDECDROMSSUBMENU, bHideCDROMsSubMenu);
-
-	profile.WriteUInt(IDS_R_SETTINGS, IDS_RS_PRIORITY, dwPriority);
-
 	profile.WriteBool(IDS_R_WEBSERVER, IDS_RS_ENABLEWEBSERVER, fEnableWebServer);
 	profile.WriteInt(IDS_R_WEBSERVER, IDS_RS_WEBSERVERPORT, nWebServerPort);
 	profile.WriteInt(IDS_R_WEBSERVER, IDS_RS_WEBSERVERQUALITY, nWebServerQuality);
@@ -2001,23 +2009,23 @@ void CAppSettings::SaveSettings()
 	profile.WriteString(IDS_R_SETTINGS, IDS_RS_LAST_OPEN_FILTER_DIR, strLastOpenFilterDir);
 
 	// OnlineServices
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_PAGEPARSER, bYoutubePageParser);
-	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_VIDEOFORMAT,
-		(YoutubeFormat.vfmt == Youtube::y_webm_vp9) ? L"VP9"
-		: (YoutubeFormat.vfmt == Youtube::y_mp4_av1) ? L"AV1"
-		: L"H264");
-	profile.WriteInt(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_RESOLUTION, YoutubeFormat.res);
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_60FPS, YoutubeFormat.fps60);
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_HDR, YoutubeFormat.hdr);
-	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_AUDIOFORMAT,
-		(YoutubeFormat.afmt == Youtube::y_webm_opus) ? L"OPUS"
-		: L"AAC");
-	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_AUDIOLANGUAGE, strYoutubeAudioLang);
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_LOAD_PLAYLIST, bYoutubeLoadPlaylist);
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_ENABLE, bYDLEnable);
-	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YDL_EXEPATH, strYDLExePath);
-	profile.WriteInt(IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXHEIGHT, iYDLMaxHeight);
-	profile.WriteBool(IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXIMUM_QUALITY, bYDLMaximumQuality);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YDL_ENABLE,      bYdlEnable);
+	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YDL_EXEPATH,     strYdlExePath);
+	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YDL_VCODEC,
+		(iYdlVcodec == YT_DLP::vcodec_h264) ? L"H264"
+		: (iYdlVcodec == YT_DLP::vcodec_av1) ? L"AV1"
+		: L"VP9");
+	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YDL_ACODEC,
+		(iYdlAcodec == YT_DLP::acodec_aac) ? L"AAC"
+		: L"OPUS");
+	profile.WriteInt   (IDS_R_ONLINESERVICES, IDS_RS_YDL_MAXHEIGHT,   iYdlMaxHeight);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YDL_HIGHFPS,     bYdlHighFps);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YDL_HDR,         bYdlHDR);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YDL_HIGHBITRATE, bYdlHighBitrate);
+	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_YDL_AUDIOLANGUAGE, strYdlAudioLang);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YDL_PLAYLIST, bYdlLoadPlaylist);
+	profile.WriteBool  (IDS_R_ONLINESERVICES, IDS_RS_YOUTUBE_PLAYLIST_PARSER, bYoutubePlaylistParser);
+
 	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_ACESTREAM_ADDRESS, strAceStreamAddress);
 	profile.WriteString(IDS_R_ONLINESERVICES, IDS_RS_TORRSERVER_ADDRESS, strTorrServerAddress);
 
@@ -2034,10 +2042,6 @@ void CAppSettings::SaveSettings()
 	profile.WriteInt64(IDS_R_UPDATER, IDS_RS_UPDATER_LAST_CHECK, tUpdaterLastCheck);
 
 	profile.WriteBool(IDS_R_SETTINGS, IDS_RS_PASTECLIPBOARDURL, bPasteClipboardURL);
-
-	for (const auto& [name, value] : youtubeSignatureCache) {
-		profile.WriteString(IDS_R_YOUTUBECACHE, name, value);
-	}
 
 	// Dialogs
 
@@ -2429,20 +2433,22 @@ CDVBChannel* CAppSettings::FindChannelByPref(int nPrefNumber)
 
 bool CAppSettings::IsISRSelect() const
 {
-	return (m_VRSettings.iVideoRenderer == VIDRNDT_EVR_CP ||
-			m_VRSettings.iVideoRenderer == VIDRNDT_DXR    ||
-			m_VRSettings.iVideoRenderer == VIDRNDT_SYNC   ||
-			m_VRSettings.iVideoRenderer == VIDRNDT_MADVR  ||
-			m_VRSettings.iVideoRenderer == VIDRNDT_MPCVR);
+	switch (m_VRSettings.iVideoRenderer) {
+	case VIDRNDT_EVR_CP:
+	case VIDRNDT_SYNC:
+	case VIDRNDT_MPCVR:
+	case VIDRNDT_DXR:
+	case VIDRNDT_MADVR:
+	case VIDRNDT_FRANKY:
+		return true;
+	}
+
+	return false;
 }
 
 bool CAppSettings::IsISRAutoLoadEnabled() const
 {
-#if ENABLE_ASSFILTERMOD
-	return (iSubtitleRenderer == SUBRNDT_ISR || iSubtitleRenderer == SUBRNDT_ASSFILTERMOD) && IsISRSelect(); // hmmm
-#else
 	return iSubtitleRenderer == SUBRNDT_ISR && IsISRSelect();
-#endif
 }
 
 void CAppSettings::SavePlaylistTabSetting()

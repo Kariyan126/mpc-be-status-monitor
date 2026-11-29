@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -547,12 +547,14 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString &_Error)
 			m_SurfaceFmt = D3DFMT_A16B16G16R16F;
 			break;
 		}
+		[[fallthrough]];
 	case D3DFMT_A2R10G10B10: {
 		bool b10bitSupport = SUCCEEDED(m_pD3D9Ex->CheckDeviceFormat(m_CurrentAdapter, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, D3DUSAGE_QUERY_FILTER, D3DRTYPE_TEXTURE, D3DFMT_A2R10G10B10));
 		if (b10bitSupport) {
 			m_SurfaceFmt = D3DFMT_A2R10G10B10;
 			break;
 		}
+		[[fallthrough]];
 	}
 	default:
 		m_SurfaceFmt = D3DFMT_X8R8G8B8;
@@ -2014,7 +2016,7 @@ void CDX9AllocatorPresenter::DrawStats()
 		}
 
 		if (iDetailedStats > 1) {
-			strText.AppendFormat(L"\nBuffering    : Buffered %3d    Free %3d    Current Surface %3u", m_nUsedBuffer, m_nSurfaces - m_nUsedBuffer, m_iCurSurface);
+			strText.AppendFormat(L"\nBuffering    : Buffered %3d    Free %3u    Current Surface %3u", m_nUsedBuffer, m_nSurfaces - m_nUsedBuffer, m_iCurSurface);
 		} else {
 			strText.AppendFormat(L"\nBuffered     : %3d", m_nUsedBuffer);
 		}
@@ -2372,13 +2374,13 @@ void CDX9AllocatorPresenter::OnChangeInput(CComPtr<IPin> pPin)
 		if (StartsWith(subtypestr, L"MEDIASUBTYPE_")) {
 			m_strInputFmt = subtypestr.Mid(13);
 		} else {
-			BITMAPINFOHEADER bih;
-			if (ExtractBIH(&input_mt, &bih)) {
+			if (auto pBIH = GetBitmapInfoHeader(&input_mt)) {
+				auto pbiComp = (char*)&pBIH->biCompression;
 				m_strInputFmt.Format(L"%C%C%C%C",
-					((char*)&bih.biCompression)[0],
-					((char*)&bih.biCompression)[1],
-					((char*)&bih.biCompression)[2],
-					((char*)&bih.biCompression)[3]);
+					pbiComp[0],
+					pbiComp[1],
+					pbiComp[2],
+					pbiComp[3]);
 			}
 		}
 
@@ -2388,13 +2390,13 @@ void CDX9AllocatorPresenter::OnChangeInput(CComPtr<IPin> pPin)
 				DXVA2_ExtendedFormat exfmt;
 				exfmt.value = vih2->dwControlFlags;
 				if (s_nominalrange[exfmt.NominalRange]) {
-					m_strInputFmt.AppendFormat(L", %S", s_nominalrange[exfmt.NominalRange]);
+					m_strInputFmt.AppendFormat(L", %hs", s_nominalrange[exfmt.NominalRange]);
 				}
 				if (s_transfermatrix[exfmt.VideoTransferMatrix]) {
-					m_strInputFmt.AppendFormat(L", %S", s_transfermatrix[exfmt.VideoTransferMatrix]);
+					m_strInputFmt.AppendFormat(L", %hs", s_transfermatrix[exfmt.VideoTransferMatrix]);
 				}
 				if (s_transferfunction[exfmt.VideoTransferFunction]) {
-					m_strInputFmt.AppendFormat(L", %S", s_transferfunction[exfmt.VideoTransferFunction]);
+					m_strInputFmt.AppendFormat(L", %hs", s_transferfunction[exfmt.VideoTransferFunction]);
 				}
 			}
 		}

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -205,6 +205,7 @@ static const std::map<GUID, LPCSTR> audioguids = {
 	{MEDIASUBTYPE_ATRAC3plus,      "ATRAC3plus"},
 	{MEDIASUBTYPE_ATRAC9,          "ATRAC9"},
 	{MEDIASUBTYPE_G726_ADPCM,      "G.726 ADPCM"},
+	{MEDIASUBTYPE_DOLBY_AC4,       "AC-4"},
 };
 
 static const std::map<GUID, LPCSTR> subtitleguids = {
@@ -245,7 +246,7 @@ static const std::map<GUID, LPCSTR> dxvaguids = {
 	ADDENTRY(DXVA2_ModeVP9_VLD_Profile0)
 	ADDENTRY(DXVA2_ModeVP9_VLD_10bit_Profile2)
 	ADDENTRY(DXVA2_ModeVP8_VLD)
-	ADDENTRY(DXVA2_ModeAV1_VLD_Profile0)
+	ADDENTRY(D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0)
 	ADDENTRY(DXVA2_HEVC_VLD_Main12_Intel)
 	ADDENTRY(DXVA2_HEVC_VLD_Main422_10_Intel)
 	ADDENTRY(DXVA2_HEVC_VLD_Main422_12_Intel)
@@ -261,9 +262,7 @@ static const std::map<GUID, LPCSTR> dxvaguids = {
 };
 #undef ADDENTRY
 
-CMediaTypeEx::CMediaTypeEx()
-{
-}
+CMediaTypeEx::CMediaTypeEx() = default;
 
 CString CMediaTypeEx::ToString(IPin* pPin)
 {
@@ -282,14 +281,8 @@ CString CMediaTypeEx::ToString(IPin* pPin)
 	if (majortype == MEDIATYPE_Video || subtype == MEDIASUBTYPE_MPEG2_VIDEO) {
 		type = L"Video";
 
-		BITMAPINFOHEADER bih;
-		bool fBIH = ExtractBIH(this, &bih);
-
-		int w, h, arx, ary;
-		bool fDim = ExtractDim(this, w, h, arx, ary);
-
-		if (fBIH) {
-			codec = GetVideoCodecName(subtype, bih.biCompression);
+		if (auto pBIH = GetBitmapInfoHeader(this)) {
+			codec = GetVideoCodecName(subtype, pBIH->biCompression);
 		}
 
 		if (codec.IsEmpty()) {
@@ -302,7 +295,8 @@ CString CMediaTypeEx::ToString(IPin* pPin)
 			}
 		}
 
-		if (fDim) {
+		int w, h, arx, ary;
+		if (ExtractDim(this, w, h, arx, ary)) {
 			dim.Format(L"%dx%d", w, h);
 			if (w*ary != h*arx) {
 				dim.AppendFormat(L" (%d:%d)", arx, ary);
@@ -350,8 +344,10 @@ CString CMediaTypeEx::ToString(IPin* pPin)
 					|| subtype != GUID_NULL) {
 				codec = GetAudioCodecName(subtype, wfe->wFormatTag);
 				if (codec == L"DTS" && wfe->cbSize == 1) {
-					const auto profile = (reinterpret_cast<const BYTE*>(wfe + 1))[0];
-					GetDTSHDDescription(profile, codec);
+					LPCWSTR desc = GetDTSHDDescription((reinterpret_cast<const BYTE*>(wfe + 1))[0]);
+					if (desc) {
+						codec = desc;
+					}
 				}
 				dim.Format(L"%uHz", wfe->nSamplesPerSec);
 				if (wfe->nChannels) {
@@ -491,7 +487,7 @@ CString CMediaTypeEx::GetVideoCodecName(const GUID& subtype, DWORD biCompression
 					   subtype == MEDIASUBTYPE_ap4h ||
 					   subtype == MEDIASUBTYPE_ap4x ||
 					   subtype == MEDIASUBTYPE_icpf) {
-				str.Format(L"ProRes (%4.4hs)", &biCompression);
+				str.Format(L"ProRes (%.4hs)", (char*)&biCompression);
 			} else if (subtype == MEDIASUBTYPE_RGB48) {
 				str = L"RGB48";
 			} else if (subtype == FOURCCMap(BI_RLE8)) { // fake subtype for RLE 8-bit
@@ -499,7 +495,7 @@ CString CMediaTypeEx::GetVideoCodecName(const GUID& subtype, DWORD biCompression
 			} else if (biCompression < 256) {
 				str.Format(L"%u", biCompression);
 			} else {
-				str.Format(L"%4.4hs", &biCompression);
+				str = FourccToWStr(biCompression);
 			}
 		}
 	} else {
@@ -643,7 +639,7 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 
 		sl.emplace_back(L"");
 
-		if (formattype == FORMAT_VideoInfo2 || formattype == FORMAT_MPEG2_VIDEO) {
+		if (formattype == FORMAT_VideoInfo2 || formattype == FORMAT_MPEG2_VIDEO || formattype == FORMAT_DiracVideoInfo) {
 			VIDEOINFOHEADER2& vih2 = *(VIDEOINFOHEADER2*)pbFormat;
 			bih = &vih2.bmiHeader;
 
@@ -662,7 +658,7 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 				// http://msdn.microsoft.com/en-us/library/windows/desktop/ms698715%28v=vs.85%29.aspx
 				const LPCSTR chromasubsampling[] = { nullptr, "MPEG-1", nullptr, nullptr, nullptr, "MPEG-2", "PAL DV", "Co-sited" };
 				const LPCSTR nominalrange[] = { nullptr, "0-255", "16-235", "48-208" };
-				const LPCSTR transfermatrix[] = { nullptr, "BT.709", "BT.601", "SMPTE 240M", "BT.2020", nullptr, nullptr, "YCgCo" };
+				const LPCSTR transfermatrix[] = { nullptr, "BT.709", "BT.601", "SMPTE 240M", "BT.2020", nullptr, "FCC", "YCgCo"};
 				const LPCSTR lighting[] = { nullptr, "bright", "office", "dim", "dark" };
 				const LPCSTR primaries[] = { nullptr, "Reserved", "BT.709", "BT.470-4 System M", "BT.470-4 System B,G",
 					"SMPTE 170M", "SMPTE 240M", "EBU Tech. 3213", "SMPTE C", "BT.2020" };
@@ -670,7 +666,7 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 					"sRGB", "2.8 gamma", "Log100", "Log316", "Symmetric BT.709", "Constant luminance BT.2020", "Non-constant luminance BT.2020",
 					"2.6 gamma", "SMPTE ST 2084 (PQ)", "ARIB STD-B67 (HLG)"};
 
-#define ADD_PARAM_DESC(str, parameter, descs) if (parameter < std::size(descs) && descs[parameter]) str.AppendFormat(L" (%hS)", descs[parameter])
+#define ADD_PARAM_DESC(str, parameter, descs) if (parameter < std::size(descs) && descs[parameter]) str.AppendFormat(L" (%hs)", descs[parameter])
 
 				DXVA2_ExtendedFormat exfmt;
 				exfmt.value = vih2.dwControlFlags;
@@ -719,9 +715,9 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 			MPEG2VIDEOINFO& mvih = *(MPEG2VIDEOINFO*)pbFormat;
 
 			sl.emplace_back(L"MPEG2VIDEOINFO:");
-			str.Format(L"dwStartTimeCode: %d", mvih.dwStartTimeCode);
+			str.Format(L"dwStartTimeCode: %u", mvih.dwStartTimeCode);
 			sl.emplace_back(str);
-			str.Format(L"cbSequenceHeader: %d", mvih.cbSequenceHeader);
+			str.Format(L"cbSequenceHeader: %u", mvih.cbSequenceHeader);
 			sl.emplace_back(str);
 			str.Format(L"dwProfile: 0x%08x", mvih.dwProfile);
 			sl.emplace_back(str);
@@ -746,7 +742,7 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 		sl.emplace_back(str);
 		str.Format(L"biCompression: %s", FourccToWStr(bih->biCompression));
 		sl.emplace_back(str);
-		str.Format(L"biSizeImage: %d", bih->biSizeImage);
+		str.Format(L"biSizeImage: %u", bih->biSizeImage);
 		sl.emplace_back(str);
 		str.Format(L"biXPelsPerMeter: %d", bih->biXPelsPerMeter);
 		sl.emplace_back(str);
@@ -879,12 +875,16 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 	if (fmtsize < cbFormat) { // extra and unknown data
 		sl.emplace_back(L"");
 
-		ULONG extrasize = cbFormat - fmtsize;
+		const ULONG extrasize = cbFormat - fmtsize;
 		str.Format(L"Extradata: %u", extrasize);
 		sl.emplace_back(str);
-		for (ULONG i = 0, j = (extrasize + 15) & ~15; i < j; i += 16) {
+
+		const ULONG printextrasize = extrasize <= 4 * KILOBYTE + 16 ? extrasize : 4 * KILOBYTE;
+
+		ULONG i = 0;
+		for (ULONG j = (printextrasize + 15) & ~15; i < j; i += 16) {
 			str.Format(L"%04x:", i);
-			ULONG line_end = std::min(i + 16, extrasize);
+			ULONG line_end = std::min(i + 16, printextrasize);
 
 			for (ULONG k = i; k < line_end; k++) {
 				str.AppendFormat(L" %02x", pbFormat[fmtsize + k]);
@@ -903,6 +903,11 @@ void CMediaTypeEx::Dump(std::list<CString>& sl)
 			}
 			str += ch;
 
+			sl.emplace_back(str);
+		}
+
+		if (extrasize > printextrasize) {
+			str.Format(L"%04x: ...", i);
 			sl.emplace_back(str);
 		}
 	}

@@ -69,7 +69,7 @@
     <Link>
       <AdditionalOptions>/ignore:4049 /ignore:4099 /ignore:4217 %(AdditionalOptions)</AdditionalOptions>
       <AdditionalDependencies>libgcc.a;libmingwex.a;%(AdditionalDependencies)</AdditionalDependencies>
-      <DelayLoadDLLs>psapi.dll;api-ms-win-core-winrt-l1-1-0.dll;api-ms-win-core-winrt-string-l1-1-0.dll;api-ms-win-shcore-stream-winrt-l1-1-0.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+      <DelayLoadDLLs>api-ms-win-core-winrt-l1-1-0.dll;api-ms-win-core-winrt-string-l1-1-0.dll;api-ms-win-shcore-stream-winrt-l1-1-0.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
       <SupportUnloadOfDelayLoadedDLL>true</SupportUnloadOfDelayLoadedDLL>
       <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
     </Link>
@@ -113,6 +113,9 @@
     <ClCompile Include="Content.cpp" />
     <ClCompile Include="controls\ColorEdit.cpp" />
     <ClCompile Include="controls\EditWithButton.cpp" />
+    <ClCompile Include="controls\DarkCheckListBox.cpp" />
+    <ClCompile Include="controls\DarkTabCtrl.cpp" />
+    <ClCompile Include="controls\DarkTheme.cpp" />
     <ClCompile Include="controls\FloatEdit.cpp" />
     <ClCompile Include="controls\LineNumberEdit.cpp" />
     <ClCompile Include="controls\MenuEx.cpp" />
@@ -135,7 +138,7 @@
     <ClCompile Include="PlayerCaptureDialog.cpp" />
     <ClCompile Include="PlayerFlyBar.cpp" />
     <ClCompile Include="PlayerYouTube.cpp" />
-    <ClCompile Include="PlayerYouTubeDL.cpp" />
+    <ClCompile Include="PlayerYtDlp.cpp" />
     <ClCompile Include="PlaylistNameDlg.cpp" />
     <ClCompile Include="PPageColor.cpp" />
     <ClCompile Include="PPageFiltersPriority.cpp" />
@@ -208,6 +211,7 @@
     <ClCompile Include="PPageWebServer.cpp" />
     <ClCompile Include="RateControl.cpp" />
     <ClCompile Include="RegFilterChooserDlg.cpp" />
+    <ClCompile Include="SaveFFmpegDialog.cpp" />
     <ClCompile Include="VideoSettings.cpp" />
     <ClCompile Include="SaveTaskDlg.cpp" />
     <ClCompile Include="SaveTextFileDialog.cpp" />
@@ -245,6 +249,9 @@
     <ClInclude Include="Content.h" />
     <ClInclude Include="controls\ColorEdit.h" />
     <ClInclude Include="controls\EditWithButton.h" />
+    <ClInclude Include="controls\DarkCheckListBox.h" />
+    <ClInclude Include="controls\DarkTabCtrl.h" />
+    <ClInclude Include="controls\DarkTheme.h" />
     <ClInclude Include="controls\FloatEdit.h" />
     <ClInclude Include="controls\LineNumberEdit.h" />
     <ClInclude Include="controls\MenuEx.h" />
@@ -270,7 +277,7 @@
     <ClInclude Include="PlayerCaptureDialog.h" />
     <ClInclude Include="PlayerFlyBar.h" />
     <ClInclude Include="PlayerYouTube.h" />
-    <ClInclude Include="PlayerYouTubeDL.h" />
+    <ClInclude Include="PlayerYtDlp.h" />
     <ClInclude Include="PlaylistNameDlg.h" />
     <ClInclude Include="PPageColor.h" />
     <ClInclude Include="PPageFiltersPriority.h" />
@@ -346,6 +353,7 @@
     <ClInclude Include="rapidjsonHelper.h" />
     <ClInclude Include="RegFilterChooserDlg.h" />
     <ClInclude Include="FileItem.h" />
+    <ClInclude Include="SaveFFmpegDialog.h" />
     <ClInclude Include="VideoSettings.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="SaveTaskDlg.h" />

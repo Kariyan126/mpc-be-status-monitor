@@ -1,5 +1,5 @@
 /*
- * (C) 2019-2024 see Authors.txt
+ * (C) 2019-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -310,7 +310,13 @@ STDMETHODIMP_(bool) CMPCVRAllocatorPresenter::GetFlip()
 
 STDMETHODIMP_(SIZE) CMPCVRAllocatorPresenter::GetVideoSize()
 {
-	SIZE size = {0, 0};
+	SIZE size = {};
+	if (CComQIPtr<IExFilterConfig> pIExFilterConfig = m_pMPCVR.p) {
+		static_assert(sizeof(__int64) == sizeof(size));
+		if (SUCCEEDED(pIExFilterConfig->Flt_GetInt64("originalVideoSize", (__int64*)&size))) {
+			return size;
+		}
+	}
 	if (CComQIPtr<IBasicVideo> pBV = m_pMPCVR.p) {
 		// Final size of the video, after all scaling and cropping operations
 		// This is also aspect ratio adjusted
@@ -380,7 +386,7 @@ STDMETHODIMP CMPCVRAllocatorPresenter::ClearPixelShaders(int target)
 	return hr;
 }
 
-BYTE* WriteChunk(BYTE* dst, const uint32_t code, const int32_t size, BYTE* data)
+static BYTE* WriteChunk(BYTE* dst, const uint32_t code, const int32_t size, BYTE* data)
 {
 	memcpy(dst, &code, 4);
 	dst += 4;
@@ -395,7 +401,10 @@ BYTE* WriteChunk(BYTE* dst, const uint32_t code, const int32_t size, BYTE* data)
 STDMETHODIMP CMPCVRAllocatorPresenter::AddPixelShader(int target, LPCWSTR name, LPCSTR profile, LPCSTR sourceCode)
 {
 	int iProfile = 0;
-	if (!strcmp(profile, "ps_2_0") || !strcmp(profile, "ps_2_a") || !strcmp(profile, "ps_2_b") || !strcmp(profile, "ps_3_0")) {
+	if (strcmp(profile, "ps_3_0") == 0
+			|| strcmp(profile, "ps_2_0") == 0
+			|| strcmp(profile, "ps_2_a") == 0
+			|| strcmp(profile, "ps_2_b") == 0) {
 		iProfile = 3;
 	}
 	else if (!strcmp(profile, "ps_4_0")) {

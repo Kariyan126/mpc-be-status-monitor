@@ -188,6 +188,11 @@ AP4_AtomFactory::CreateAtomFromStream(AP4_ByteStream& stream,
         return AP4_ERROR_INVALID_FORMAT;
     }
 
+    if (size == 0) {
+        stream.Seek(start);
+        return AP4_ERROR_INVALID_FORMAT;
+    }
+
     // create the atom
     switch (type) {
         case AP4_ATOM_TYPE_MOOV:
@@ -423,6 +428,7 @@ AP4_AtomFactory::CreateAtomFromStream(AP4_ByteStream& stream,
         case AP4_ATOM_TYPE_CLLI:
         case AP4_ATOM_TYPE_NAME:
         case AP4_ATOM_TYPE_VVCC:
+        case AP4_ATOM_TYPE_apvC:
             atom = new AP4_DataInfoAtom(type, size, stream);
             break;
 
@@ -523,6 +529,7 @@ AP4_AtomFactory::CreateAtomFromStream(AP4_ByteStream& stream,
         case AP4_ATOM_TYPE_ICOD:
         case AP4_ATOM_TYPE_AVdn:
         case AP4_ATOM_TYPE_AVdh:
+        case AP4_ATOM_TYPE_apv1:
         case AP4_ATOM_TYPE_FFV1:
         case AP4_ATOM_TYPE_OVC1:
         case AP4_ATOM_TYPE_VC1:
@@ -629,6 +636,7 @@ AP4_AtomFactory::CreateAtomFromStream(AP4_ByteStream& stream,
         case AP4_ATOM_TYPE_vp08:
         case AP4_ATOM_TYPE_vp09:
         case AP4_ATOM_TYPE_av01:
+        case AP4_ATOM_TYPE_dav1:
         // Vidvox Hap
         case AP4_ATOM_TYPE_Hap1:
         case AP4_ATOM_TYPE_Hap5:
@@ -680,6 +688,7 @@ AP4_AtomFactory::CreateAtomFromStream(AP4_ByteStream& stream,
         case AP4_ATOM_TYPE_DTSL:
         case AP4_ATOM_TYPE_Opus:
         case AP4_ATOM_TYPE_MP2:
+        case AP4_ATOM_TYPE_AC_4:
             atom = new AP4_AudioSampleEntry(type, size, stream, *this);
             break;
 

@@ -1,5 +1,5 @@
 /*
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -40,6 +40,8 @@ public:
 	BOOL m_fAutoReloadExtSubtitles      = FALSE;
 	BOOL m_fUseSybresync                = FALSE;
 	CString m_szAutoloadPaths;
+	CComboBox m_cbDefaultEncoding;
+	BOOL m_bAutoDetectCodePage          = FALSE;
 
 protected:
 	virtual void DoDataExchange(CDataExchange* pDX);
@@ -53,6 +55,7 @@ protected:
 	DECLARE_MESSAGE_MAP()
 public:
 	afx_msg void OnBnClickedButton1();
-	afx_msg void OnSubRendModified();
+	afx_msg void OnSubtitleRendererChange();
+	afx_msg void OnSubRendPropClick();
 	afx_msg void OnUpdateISRSelect(CCmdUI* pCmdUI);
 };

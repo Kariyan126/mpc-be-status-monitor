@@ -57,14 +57,14 @@ extern MediaInfo_Config Config;
     } \
 
 #define INTEGRITY_SIZE_ATLEAST(_BYTES) \
-    if (Element_Offset+_BYTES>Element_Size) \
+    if (Element_Offset>Element_Size || _BYTES>Element_Size-Element_Offset) \
     { \
         Trusted_IsNot(); \
         return; \
     } \
 
 #define INTEGRITY_SIZE_ATLEAST_STRING(_BYTES) \
-    if (Element_Offset+_BYTES>Element_Size) \
+    if (Element_Offset>Element_Size || _BYTES>Element_Size-Element_Offset) \
     { \
         Trusted_IsNot(); \
         Info.clear(); \
@@ -72,7 +72,7 @@ extern MediaInfo_Config Config;
     } \
 
 #define INTEGRITY_SIZE_ATLEAST_INT(_BYTES) \
-    if (Element_Offset+_BYTES>Element_Size) \
+    if (Element_Offset>Element_Size || _BYTES>Element_Size-Element_Offset) \
     { \
         Trusted_IsNot(); \
         Info=0; \
@@ -284,9 +284,9 @@ void File__Analyze::Get_BFP4_(int8u  Bits, float32 &Info)
     int32s Integer=(int32s)BS->Get4(Bits);
     int32u Fraction=BS->Get4(32-Bits);
     BS_End();
-    if (Integer>=(1<<Bits)/2)
+    if (Bits && Integer>=(1<<Bits)/2)
         Integer-=1<<Bits;
-    Info=Integer+((float32)Fraction)/(1<<(32-Bits));
+    Info=Integer+((float32)Fraction)/(1LL<<(32-Bits));
 }
 
 //---------------------------------------------------------------------------
@@ -674,19 +674,13 @@ void File__Analyze::Get_EB(int64u &Info)
 {
     //Element size
     INTEGRITY_SIZE_ATLEAST_INT(1);
-    if (Buffer[Buffer_Offset+Element_Offset]==0xFF)
-    {
-        Info=File_Size-(File_Offset+Buffer_Offset+Element_Offset);
-        Element_Offset++;
-        return;
-    }
     int8u  Size=0;
-    int8u  Size_Mark=0;
+    int32u Size_Mark=0;
     BS_Begin();
     while (Size_Mark==0 && BS->Remain() && Size<=8)
     {
         Size++;
-        Peek_S1(Size, Size_Mark);
+        Peek_BS(Size, Size_Mark);
     }
     BS_End();
 
@@ -761,12 +755,12 @@ void File__Analyze::Get_ES(int64s &Info)
     //Element size
     INTEGRITY_SIZE_ATLEAST_INT(1);
     int8u  Size=0;
-    int8u  Size_Mark=0;
+    int32u Size_Mark=0;
     BS_Begin();
     while (Size_Mark==0 && BS->Remain() && Size<=8)
     {
         Size++;
-        Peek_S1(Size, Size_Mark);
+        Peek_BS(Size, Size_Mark);
     }
     BS_End();
 
@@ -1171,6 +1165,16 @@ void File__Analyze::Get_C8(int64u &Info)
     INTEGRITY_SIZE_ATLEAST_INT(8);
     Info=CC8(Buffer+Buffer_Offset+(size_t)Element_Offset);
     Element_Offset+=8;
+}
+
+
+//---------------------------------------------------------------------------
+void File__Analyze::Get_C12(int128u& Info)
+{
+    INTEGRITY_SIZE_ATLEAST_INT(12);
+    Info.hi=CC4(Buffer+Buffer_Offset+(size_t)Element_Offset);
+    Info.lo=CC8(Buffer+Buffer_Offset+(size_t)Element_Offset+4);
+    Element_Offset+=12;
 }
 
 //***************************************************************************

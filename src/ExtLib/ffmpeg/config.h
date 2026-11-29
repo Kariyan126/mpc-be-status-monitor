@@ -4,63 +4,59 @@
 #define SWS_MAX_FILTER_SIZE 256
 #ifdef __GNUC__
 	#define HAVE_INLINE_ASM 1
-	#define HAVE_AESNI 1
-	#define HAVE_AMD3DNOW 1
-	#define HAVE_AMD3DNOWEXT 1
-	#define HAVE_AVX 1
-	#define HAVE_AVX2 1
-	#define HAVE_AVX512 1
-	#define HAVE_AVX512ICL 1
-	#define HAVE_FMA3 1
-	#define HAVE_FMA4 1
+
 	#define HAVE_MMX 1
 	#define HAVE_MMXEXT 1
 	#define HAVE_SSE 1
 	#define HAVE_SSE2 1
 	#define HAVE_SSE3 1
+	#define HAVE_SSSE3 1
 	#define HAVE_SSE4 1
 	#define HAVE_SSE42 1
-	#define HAVE_SSSE3 1
+	#define HAVE_AVX 1
 	#define HAVE_XOP 1
+	#define HAVE_FMA3 1
+	#define HAVE_FMA4 1
+	#define HAVE_AVX2 1
+	#define HAVE_AESNI 1
+	#define HAVE_CLMUL 1
+	#define HAVE_AVX512 1
+
+	#define HAVE_AVX512ICL 1
 	#define HAVE_I686 1
-	#define HAVE_AESNI_EXTERNAL 1
-	#define HAVE_AMD3DNOW_EXTERNAL 1
-	#define HAVE_AMD3DNOWEXT_EXTERNAL 1
-	#define HAVE_AVX_EXTERNAL 1
-	#define HAVE_AVX2_EXTERNAL 1
-	#define HAVE_AVX512_EXTERNAL 1
-	#define HAVE_AVX512ICL_EXTERNAL 0
-	#define HAVE_FMA3_EXTERNAL 1
-	#define HAVE_FMA4_EXTERNAL 1
+
 	#define HAVE_MMX_EXTERNAL 1
 	#define HAVE_MMXEXT_EXTERNAL 1
 	#define HAVE_SSE_EXTERNAL 1
 	#define HAVE_SSE2_EXTERNAL 1
 	#define HAVE_SSE3_EXTERNAL 1
+	#define HAVE_SSSE3_EXTERNAL 1
 	#define HAVE_SSE4_EXTERNAL 1
 	#define HAVE_SSE42_EXTERNAL 1
-	#define HAVE_SSSE3_EXTERNAL 1
+	#define HAVE_AVX_EXTERNAL 1
 	#define HAVE_XOP_EXTERNAL 1
-	#define HAVE_I686_EXTERNAL 0
-	#define HAVE_AESNI_INLINE 1
-	#define HAVE_AMD3DNOW_INLINE 1
-	#define HAVE_AMD3DNOWEXT_INLINE 1
-	#define HAVE_AVX_INLINE 1
-	#define HAVE_AVX2_INLINE 1
-	#define HAVE_AVX512_INLINE 1
-	#define HAVE_AVX512ICL_INLINE 1
-	#define HAVE_FMA3_INLINE 1
-	#define HAVE_FMA4_INLINE 1
+	#define HAVE_FMA3_EXTERNAL 1
+	#define HAVE_FMA4_EXTERNAL 1
+	#define HAVE_AVX2_EXTERNAL 1
+	#define HAVE_AESNI_EXTERNAL 1
+	#define HAVE_CLMUL_EXTERNAL 1
+	#define HAVE_AVX512_EXTERNAL 1
+	#define HAVE_AVX512ICL_EXTERNAL 0
+
 	#define HAVE_MMX_INLINE 1
 	#define HAVE_MMXEXT_INLINE 1
 	#define HAVE_SSE_INLINE 1
 	#define HAVE_SSE2_INLINE 1
 	#define HAVE_SSE3_INLINE 1
+	#define HAVE_SSSE3_INLINE 1
 	#define HAVE_SSE4_INLINE 1
 	#define HAVE_SSE42_INLINE 1
-	#define HAVE_SSSE3_INLINE 1
+	#define HAVE_AVX_INLINE 1
 	#define HAVE_XOP_INLINE 1
-	#define HAVE_I686_INLINE 0
+	#define HAVE_FMA3_INLINE 1
+	#define HAVE_FMA4_INLINE 1
+	#define HAVE_AVX2_INLINE 1
+	#define HAVE_AESNI_INLINE 1
 
 	#define ARCH_X86 1
 	#ifdef ARCH_X86_64
@@ -85,8 +81,6 @@
 #else
 	#define HAVE_INLINE_ASM 0
 	#define HAVE_AESNI 0
-	#define HAVE_AMD3DNOW 0
-	#define HAVE_AMD3DNOWEXT 0
 	#define HAVE_AVX 0
 	#define HAVE_AVX2 0
 	#define HAVE_AVX512 0
@@ -104,8 +98,6 @@
 	#define HAVE_XOP 0
 	#define HAVE_I686 0
 	#define HAVE_AESNI_EXTERNAL 0
-	#define HAVE_AMD3DNOW_EXTERNAL 0
-	#define HAVE_AMD3DNOWEXT_EXTERNAL 0
 	#define HAVE_AVX_EXTERNAL 0
 	#define HAVE_AVX2_EXTERNAL 0
 	#define HAVE_AVX512_EXTERNAL 0
@@ -123,8 +115,6 @@
 	#define HAVE_XOP_EXTERNAL 0
 	#define HAVE_I686_EXTERNAL 0
 	#define HAVE_AESNI_INLINE 0
-	#define HAVE_AMD3DNOW_INLINE 0
-	#define HAVE_AMD3DNOWEXT_INLINE 0
 	#define HAVE_AVX_INLINE 0
 	#define HAVE_AVX2_INLINE 0
 	#define HAVE_AVX512_INLINE 0
@@ -350,6 +340,7 @@
 #define HAVE_FAST_CLZ 1
 #define HAVE_FAST_FLOAT16 0
 #define HAVE_FCNTL 0
+#define HAVE_FFNVCODEC_CUARRAY 0
 #define HAVE_FLT_LIM 1
 #define HAVE_FORK 0
 #define HAVE_GETADDRINFO 0
@@ -511,13 +502,10 @@
 #define CONFIG_MEDIACODEC 0
 #define CONFIG_VIDEOTOOLBOX 0
 #define CONFIG_VIDEOTOOLBOX_HWACCEL 0
+#define CONFIG_LIBLCEVC_DEC 0
 #define CONFIG_LIBVPL 0
 #define CONFIG_OPENCL 0
 #define CONFIG_VULKAN 0
-#define CONFIG_CUDA 1
-#define CONFIG_CUDA_NVCC 0
-#define CONFIG_CUDA_SDK 0
-#define CONFIG_CUDA_LLVM 0
 #define CONFIG_ICONV 0
 #define CONFIG_JNI 0
 #define HAVE_X86ASM 1
@@ -609,6 +597,7 @@
 #define CONFIG_SWSCALE 1
 #define CONFIG_SWSCALE_ALPHA 1
 #define CONFIG_POSTPROC 0
+#define CONFIG_SWRESAMPLE 1
 
 /*
 Note: when adding a new codec, you have to:
@@ -622,12 +611,12 @@ Note: when adding a new codec, you have to:
 #define CONFIG_MACOS_KPERF 0
 #define CONFIG_BSFS 1
 
-#define CONFIG_VDPAU 0
-
 #define CONFIG_DXVA2 1
-#define CONFIG_NVDEC 1
 #define CONFIG_D3D11VA 1
 #define CONFIG_D3D12VA 1
+#define CONFIG_NVDEC 1
+#define CONFIG_CUDA 1
+#define CONFIG_VDPAU 0
 
 #define CONFIG_DIRAC_PARSE 1
 
@@ -636,5 +625,8 @@ Note: when adding a new codec, you have to:
 #define CONFIG_CBS 1
 #define CONFIG_CBS_AV1 1
 #define CONFIG_CBS_H266 1
+#define CONFIG_CBS_VP9 1
+
+double _j1(double _X); // stupid fix - error G84A3CD4A: implicit declaration of function '_j1'
 
 #endif /* FFMPEG_CONFIG_H */

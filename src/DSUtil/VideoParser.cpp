@@ -1262,7 +1262,7 @@ namespace AV1Parser {
 	constexpr auto AVCOL_SPC_RGB            = 0;
 	constexpr auto AVCOL_SPC_UNSPECIFIED    = 2;
 
-	bool ParseSequenceHeader(AV1SequenceParameters& seq_params, const BYTE* buf, const int buf_size) {
+	static bool ParseSequenceHeader(AV1SequenceParameters& seq_params, const BYTE* buf, const int buf_size) {
 		auto uvlc = [](CGolombBuffer& gb) {
 			auto leading_zeros = 0u;
 
@@ -1444,7 +1444,8 @@ namespace AV1Parser {
 
 		gb.BitRead(1); // film_grain_params_present
 
-		return gb.RemainingSize() == 0;
+		auto remainingSize = gb.RemainingSize();
+		return (remainingSize == 0 || remainingSize == 1);
 	};
 
 	static int64_t ParseOBUHeader(const BYTE* buf, const int buf_size, int64_t& obu_size, int& start_pos, uint8_t& obu_type)
@@ -1493,7 +1494,7 @@ namespace AV1Parser {
 		return ParseOBUHeader(buf, buf_size, obu_size, start_pos, obu_type);
 	}
 
-	bool ParseOBU(const BYTE* data, int size, AV1SequenceParameters& seq_params, std::vector<uint8_t>& obu_sequence_header, bool bCheckOnlySequenceHeader/* = false*/)
+	bool ParseOBU(const BYTE* data, int size, AV1SequenceParameters& seq_params, std::vector<uint8_t>& obu_sequence_header)
 	{
 		const BYTE* seq = nullptr;
 		int seq_size = 0;
@@ -1508,7 +1509,15 @@ namespace AV1Parser {
 			int start_pos = 0;
 			uint8_t type = 0;
 			auto len = ParseOBUHeader(buf, size, obu_size, start_pos, type);
-			if (len < 0 || len > size) {
+			if (len < 0) {
+				break;
+			}
+
+			if (type == AV1_OBU_FRAME_HEADER || type == AV1_OBU_FRAME) {
+				b_frame_found = true;
+			}
+
+			if (len > size) {
 				break;
 			}
 
@@ -1518,11 +1527,9 @@ namespace AV1Parser {
 
 				seq_obu = buf;
 				seq_obu_size = len;
-			} else if (type == AV1_OBU_FRAME_HEADER || type == AV1_OBU_FRAME) {
-				b_frame_found = true;
 			}
 
-			if (seq && (b_frame_found || bCheckOnlySequenceHeader)) {
+			if (seq && b_frame_found) {
 				break;
 			}
 
@@ -1530,7 +1537,7 @@ namespace AV1Parser {
 			buf += len;
 		}
 
-		if (seq && (b_frame_found || bCheckOnlySequenceHeader)) {
+		if (seq && b_frame_found) {
 			auto ret = ParseSequenceHeader(seq_params, seq, seq_size);
 			if (ret) {
 				obu_sequence_header.resize(seq_obu_size);
@@ -3065,10 +3072,12 @@ namespace VVCParser {
 		params.profile = sps->profile_tier_level.general_profile_idc;
 		params.level = sps->profile_tier_level.general_level_idc;
 
-		params.sar.num = params.sar.num = 1;
 		if (sps->vui.vui_sar_width && sps->vui.vui_sar_height) {
 			params.sar.num = sps->vui.vui_sar_width;
 			params.sar.den = sps->vui.vui_sar_height;
+		} else {
+			params.sar.num = 1;
+			params.sar.den = 1;
 		}
 
 		if (sps->sps_ptl_dpb_hrd_params_present_flag && sps->sps_timing_hrd_params_present_flag) {

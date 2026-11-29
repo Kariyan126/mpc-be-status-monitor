@@ -70,7 +70,7 @@ protected :
         int16u ObjectList[256]={0};
         int32u NumObjects=0; /* Valid entries in 'ObjectList' array */
         int32u NumStaticMDPackets=0;
-        int PacketsAcquired=0;
+        int32u PacketsAcquired=0;
         int32u StaticMDPacketByteSize=0;
         std::vector<int8u> Buffer;
     };
@@ -86,7 +86,7 @@ protected :
     struct UHDAudPresParam
     {
         bool Selectable=false;
-        int DepAuPresMask=0;
+        int64u DepAuPresMask=0;
     };
 
     struct md_chunk
@@ -113,7 +113,7 @@ protected :
     MDObject* FindDefaultAudio();
     void ExtractObjectInfo(MDObject*);
     void UpdateDescriptor();
-    int ExtractExplicitObjectsLists(int Mask, int Index);
+    int ExtractExplicitObjectsLists(int64u Mask, int Index);
     int ResolveAudPresParams();
     void DecodeVersion();
     int ExtractStreamParams();

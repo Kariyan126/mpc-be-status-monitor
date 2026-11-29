@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -65,7 +65,7 @@ int g_cTemplates = std::size(g_Templates);
 
 STDAPI DllRegisterServer()
 {
-	/*CString clsid = CStringFromGUID(__uuidof(CSubtitleSourcePreview));
+	/*CStringW clsid = CStringFromGUID(__uuidof(CSubtitleSourcePreview));
 
 	SetRegKeyValue(
 		L"Media Type\\Extensions", L".sub",
@@ -226,9 +226,9 @@ CSubtitleStream::CSubtitleStream(const WCHAR* wfn, CSubtitleSource* pParent, HRE
 {
 	CAutoLock cAutoLock(&m_cSharedState);
 
-	CString fn(wfn);
+	CStringW fn(wfn);
 
-	if (!m_rts.Open(fn, DEFAULT_CHARSET)) {
+	if (!m_rts.Open(fn, CP_ACP, false, {}, {})) {
 		if (phr) {
 			*phr = E_FAIL;
 		}
@@ -631,7 +631,7 @@ HRESULT CSubtitleSourceSSA::GetMediaType(CMediaType* pmt)
 	pmt->SetFormatType(&FORMAT_SubtitleInfo);
 
 	CSimpleTextSubtitle sts;
-	sts.Open(CString(m_fn), DEFAULT_CHARSET);
+	sts.Open(m_fn, CP_ACP, false, {}, {});
 	sts.RemoveAll();
 
 	CFile f;
@@ -643,7 +643,7 @@ HRESULT CSubtitleSourceSSA::GetMediaType(CMediaType* pmt)
 	_wremove(fn);
 	wcscat_s(fn, L".ssa");
 
-	if (!sts.SaveAs(fn, Subtitle::SSA, -1, 0, CTextFile::UTF8, false) || !f.Open(fn, CFile::modeRead)) {
+	if (!sts.SaveAs(fn, Subtitle::SSA, -1, 0, CP_UTF8, false) || !f.Open(fn, CFile::modeRead)) {
 		return E_FAIL;
 	}
 
@@ -681,7 +681,7 @@ HRESULT CSubtitleSourceASS::GetMediaType(CMediaType* pmt)
 	pmt->SetFormatType(&FORMAT_SubtitleInfo);
 
 	CSimpleTextSubtitle sts;
-	sts.Open(CString(m_fn), DEFAULT_CHARSET);
+	sts.Open(m_fn, CP_ACP, false, {}, {});
 	sts.RemoveAll();
 
 	CFile f;
@@ -694,7 +694,7 @@ HRESULT CSubtitleSourceASS::GetMediaType(CMediaType* pmt)
 
 	wcscat_s(fn, L".ass");
 
-	if (!sts.SaveAs(fn, Subtitle::ASS, -1, CTextFile::UTF8) || !f.Open(fn, CFile::modeRead)) {
+	if (!sts.SaveAs(fn, Subtitle::ASS, -1, CP_UTF8) || !f.Open(fn, CFile::modeRead)) {
 		return E_FAIL;
 	}
 

@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -78,7 +78,7 @@ STDAPI DllRegisterServer()
 	DeleteRegKey(L"Media Type\\Extensions\\", L".mp4");
 	DeleteRegKey(L"Media Type\\Extensions\\", L".mov");
 
-	const std::list<CString> chkbytes = {
+	const std::vector<LPCWSTR> chkbytes = {
 		L"4,4,,66747970", // '....ftyp'
 		L"4,4,,6d6f6f76", // '....moov'
 		L"4,4,,6d646174", // '....mdat'
@@ -265,7 +265,8 @@ static const DWORD GetFourcc(AP4_VisualSampleEntry* vse)
 		fourcc = FCC('VP90');
 		break;
 	case AP4_ATOM_TYPE_av01:
-		fourcc = FCC('AV01');
+	case AP4_ATOM_TYPE_dav1:
+		fourcc = FCC('AV01'); // fix for LAV Video Decoder
 		break;
 	default:
 		fourcc = _byteswap_ulong(type);
@@ -671,6 +672,7 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 									break;
 								}
 							}
+							[[fallthrough]];
 						case AP4_MPEG2_AAC_AUDIO_MAIN_OTI:
 						case AP4_MPEG2_AAC_AUDIO_LC_OTI:
 						case AP4_MPEG2_AAC_AUDIO_SSRP_OTI:
@@ -909,8 +911,9 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 						vih2->bmiHeader.biSize			= sizeof(vih2->bmiHeader);
 						vih2->bmiHeader.biWidth			= (LONG)vse->GetWidth();
 						vih2->bmiHeader.biHeight		= (LONG)vse->GetHeight();
-						vih2->bmiHeader.biCompression	= fourcc;
+						vih2->bmiHeader.biPlanes		= 1;
 						vih2->bmiHeader.biBitCount		= (LONG)vse->GetDepth();
+						vih2->bmiHeader.biCompression	= fourcc;
 						vih2->bmiHeader.biSizeImage		= DIBSIZE(vih2->bmiHeader);
 						vih2->rcSource					= vih2->rcTarget = CRect(0, 0, vih2->bmiHeader.biWidth, vih2->bmiHeader.biHeight);
 						vih2->AvgTimePerFrame			= AvgTimePerFrame;
@@ -1418,6 +1421,7 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 								}
 								break;
 							case AP4_ATOM_TYPE_av01:
+							case AP4_ATOM_TYPE_dav1:
 								{
 									bool bReadAV1C = false;
 									// https://aomediacodec.github.io/av1-isobmff/#av1codecconfigurationbox-section
@@ -1505,7 +1509,6 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 										}
 									}
 								}
-
 								break;
 						}
 
@@ -1711,7 +1714,14 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 							AP4_DataBuffer data;
 							if (AP4_SUCCEEDED(sample.ReadData(data)) && data.GetDataSize() >= 12) {
 								audioframe_t aframe;
-								if (ParseEAC3Header(data.GetData(), &aframe, static_cast<int>(data.GetDataSize())) && aframe.param2) {
+								int size = ParseEAC3Header(data.GetData(), &aframe, static_cast<int>(data.GetDataSize()));
+								if (!size || aframe.param1 == EAC3_FRAME_TYPE_DEPENDENT) {
+									size = ParseAC3Header(data.GetData(), &aframe);
+								}
+								if (size && size + 8 <= static_cast<int>(data.GetDataSize())) {
+									ParseEAC3Header(data.GetData() + size, &aframe, static_cast<int>(data.GetDataSize()) - size);
+								}
+								if (aframe.param2) {
 									wfe = (WAVEFORMATEX*)mt.ReallocFormatBuffer(sizeof(WAVEFORMATEX) + 1);
 									wfe->cbSize = 1;
 									(reinterpret_cast<BYTE*>(wfe + 1))[0] = 1;
@@ -1910,6 +1920,8 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 									memcpy(f, &mpeg1wf, sizeof(MPEG1WAVEFORMAT));
 								}
 							}
+						} else if (type == AP4_ATOM_TYPE_AC_4) {
+							mt.subtype = MEDIASUBTYPE_DOLBY_AC4;
 						} else if (db.GetDataSize() > 0) {
 							//always needed extra data for QDM2
 							wfe = (WAVEFORMATEX*)mt.ReallocFormatBuffer(sizeof(WAVEFORMATEX) + db.GetDataSize());
@@ -1986,16 +1998,15 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 				if (outputDesc.GetLength()) {
 					pinName.Append(outputDesc);
 				} else {
-					pinName.AppendFormat(L"Output %d", id);
+					pinName.AppendFormat(L"Output %u", id);
 				}
 			}
 
 			if (AP4_Track::TYPE_VIDEO == track->GetType() && videoSize == CSize(0, 0)) {
 				for (int i = 0, j = mts.size(); i < j; ++i) {
-					BITMAPINFOHEADER bih;
-					if (ExtractBIH(&mts[i], &bih)) {
-						videoSize.cx = bih.biWidth;
-						videoSize.cy = abs(bih.biHeight);
+					if (auto pBIH = GetBitmapInfoHeader(&mts[i])) {
+						videoSize.cx = pBIH->biWidth;
+						videoSize.cy = abs(pBIH->biHeight);
 						break;
 					}
 				}
@@ -2146,27 +2157,35 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 							} else {
 								CStringW str = UTF8ToWStr(CStringA((LPCSTR)db->GetData(), db->GetDataSize()));
 
+								auto SetValue = [](CStringW& value, const CStringW& str) {
+									if (value.IsEmpty()) {
+										value = str;
+									} else {
+										value += L" / " + str;
+									}
+								};
+
 								switch (atom->GetType()) {
 									case AP4_ATOM_TYPE_NAM:
-										title = str;
+										SetValue(title, str);
 										break;
 									case AP4_ATOM_TYPE_ART:
-										artist = str;
+										SetValue(artist, str);
 										break;
 									case AP4_ATOM_TYPE_WRT:
-										writer = str;
+										SetValue(writer, str);
 										break;
 									case AP4_ATOM_TYPE_ALB:
-										album = str;
+										SetValue(album, str);
 										break;
 									case AP4_ATOM_TYPE_DAY:
-										year = str;
+										SetValue(year, str);
 										break;
 									case AP4_ATOM_TYPE_TOO:
-										appl = str;
+										SetValue(appl, str);
 										break;
 									case AP4_ATOM_TYPE_CMT:
-										desc = str;
+										SetValue(desc, str);
 										break;
 									case AP4_ATOM_TYPE_DESC:
 										if (desc.IsEmpty()) {
@@ -2174,10 +2193,10 @@ HRESULT CMP4SplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 										}
 										break;
 									case AP4_ATOM_TYPE_GEN:
-										gen = str;
+										SetValue(gen, str);
 										break;
 									case AP4_ATOM_TYPE_CPRT:
-										copyright = str;
+										SetValue(copyright, str);
 										break;
 								}
 							}
@@ -2449,6 +2468,12 @@ bool CMP4SplitterFilter::DemuxLoop()
 
 						p->SetData((LPCSTR)dlgln, dlgln.GetLength());
 					}
+				}
+			}
+			else if (mt.subtype == MEDIASUBTYPE_APV1) {
+				if (data.GetDataSize() > 4) {
+					auto size = AV_RB32(data.GetData());
+					p->SetData(data.GetData() + 4, size);
 				}
 			}
 			else {

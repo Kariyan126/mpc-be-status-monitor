@@ -167,7 +167,7 @@ public :
     #endif //MEDIAINFO_ADVANCED
 
     #if MEDIAINFO_ADVANCED
-        void          File_DefaultFrameRate_Set (float64 NewValue);
+        void          File_DefaultFrameRate_Set (const Ztring& NewValue);
         float64       File_DefaultFrameRate_Get ();
         void          File_DefaultTimeCode_Set (string NewValue);
         string        File_DefaultTimeCode_Get ();
@@ -633,7 +633,6 @@ private :
     #endif //defined(MEDIAINFO_LIBMMS_YES)
     display_captions        DisplayCaptions;
     std::vector<config_probe> File_ProbeCaption;
-    size_t                  File_ProbeCaption_Pos;
     #if defined(MEDIAINFO_AC3_YES)
     bool                    File_Ac3_IgnoreCrc;
     #endif //defined(MEDIAINFO_AC3_YES)

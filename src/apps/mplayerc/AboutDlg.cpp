@@ -1,5 +1,5 @@
 /*
- * (C) 2014-2024 see Authors.txt
+ * (C) 2014-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -21,6 +21,7 @@
 #include "stdafx.h"
 #include "AboutDlg.h"
 #include "DSUtil/FileHandle.h"
+#include "controls/DarkTheme.h"
 
 #include "Version.h"
 
@@ -58,7 +59,7 @@ BOOL CAboutDlg::OnInitDialog()
 	m_strVersionNumber.Append(L", Debug");
 #endif
 #ifdef REV_HASH
-	m_strGitInfo.AppendFormat(L"git %S - %S", REV_DATE, REV_HASH);
+	m_strGitInfo.AppendFormat(L"git %hs - %hs", REV_DATE, REV_HASH);
 #endif
 
 #if defined(_MSC_VER)
@@ -93,6 +94,8 @@ BOOL CAboutDlg::OnInitDialog()
 	UpdateData(FALSE);
 
 	GetDlgItem(IDOK)->SetFocus();
+
+	DarkTheme::ThemeDialog(GetSafeHwnd());
 
 	return FALSE;
 }

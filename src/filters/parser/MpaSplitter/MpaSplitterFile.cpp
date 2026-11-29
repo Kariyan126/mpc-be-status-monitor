@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2023 see Authors.txt
+ * (C) 2006-2025 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -33,26 +33,20 @@ CMpaSplitterFile::CMpaSplitterFile(IAsyncReader* pAsyncReader, HRESULT& hr)
 	, m_procsize(0)
 	, m_coefficient(0.0)
 	, m_bIsVBR(false)
-	, m_pID3Tag(nullptr)
-	, m_pAPETag(nullptr)
 {
 	if (SUCCEEDED(hr)) {
 		hr = Init();
 	}
 }
 
-CMpaSplitterFile::~CMpaSplitterFile()
-{
-	SAFE_DELETE(m_pID3Tag);
-	SAFE_DELETE(m_pAPETag);
-}
-
 #define MPA_HEADER_SIZE  4
 #define ADTS_HEADER_SIZE 9
+#define AC4_HEADER_SIZE  7
 
 #define MOVE_TO_MPA_START_CODE(b, e)      while(b <= e - MPA_HEADER_SIZE  && ((GETU16(b) & MPA_SYNCWORD) != MPA_SYNCWORD)) b++;
 #define MOVE_TO_AAC_START_CODE(b, e)      while(b <= e - ADTS_HEADER_SIZE && ((GETU16(b) & AAC_ADTS_SYNCWORD) != AAC_ADTS_SYNCWORD)) b++;
 #define MOVE_TO_AAC_LATM_START_CODE(b, e) while(b <= e - 7 && ((GETU16(b) & 0xE0FF) != 0xE056)) b++;
+#define MOVE_TO_AC4_START_CODE(b, e)      while(b <= e - AC4_HEADER_SIZE  && !(GETU16(b) == 0x40AC || GETU16(b) == 0x41AC)) b++;
 
 #define FRAMES_FLAG 0x0001
 
@@ -110,58 +104,64 @@ HRESULT CMpaSplitterFile::Init()
 
 		// TODO: read extended header
 		if (major <= 4) {
-			BYTE* buf = DNew BYTE[size];
-			ByteRead(buf, size);
+			auto buf = std::make_unique<BYTE[]>(size);
+			if (ByteRead(buf.get(), size) == S_OK) {
+				if (!m_pID3Tag) {
+					m_pID3Tag = std::make_unique<CID3Tag>(major, flags);
+				}
 
-			if (!m_pID3Tag) {
-				m_pID3Tag = DNew CID3Tag(major, flags);
+				m_pID3Tag->ReadTagsV2(buf.get(), size);
 			}
-
-			m_pID3Tag->ReadTagsV2(buf, size);
-			delete[] buf;
 		}
 
 		Seek(m_startpos);
-		for (int i = 0; i < (1 << 20) && m_startpos < endpos && !BitRead(8); i++) {
+		for (int i = 0; i < (1 << 20) && m_startpos < endpos && !BitRead(8, true); i++) {
 			m_startpos++;
+			Seek(m_startpos);
 		}
 	}
 
 	endpos = GetLength();
 	if (IsRandomAccess()) {
+		bool ID3v1Present = false;
 		if (endpos > ID3v1_TAG_SIZE) {
 			Seek(endpos - ID3v1_TAG_SIZE);
 
 			if (BitRead(24) == 'TAG') {
+				ID3v1Present = true;
 				endpos -= ID3v1_TAG_SIZE;
 
 				if (!m_pID3Tag) {
-					m_pID3Tag = DNew CID3Tag();
+					const size_t tag_size = ID3v1_TAG_SIZE - 3;
+					auto buf = std::make_unique<BYTE[]>(tag_size);
+					if (ByteRead(buf.get(), tag_size) == S_OK) {
+						if (!m_pID3Tag) {
+							m_pID3Tag = std::make_unique<CID3Tag>();
+						}
+
+						m_pID3Tag->ReadTagsV1(buf.get(), tag_size);
+					}
 				}
-
-				const size_t tag_size = ID3v1_TAG_SIZE - 3;
-				BYTE* buf = DNew BYTE[tag_size];
-				ByteRead(buf, tag_size);
-				m_pID3Tag->ReadTagsV1(buf, tag_size);
-
-				delete [] buf;
 			}
 		}
 
-		if (endpos > APE_TAG_FOOTER_BYTES) {
+		if (!ID3v1Present && (endpos > APE_TAG_FOOTER_BYTES)) {
 			BYTE buf[APE_TAG_FOOTER_BYTES] = {};
 
 			Seek(endpos - APE_TAG_FOOTER_BYTES);
 			if (ByteRead(buf, APE_TAG_FOOTER_BYTES) == S_OK) {
-				m_pAPETag = DNew CAPETag;
+				m_pAPETag = std::make_unique<CAPETag>();
 				if (m_pAPETag->ReadFooter(buf, APE_TAG_FOOTER_BYTES) && m_pAPETag->GetTagSize()) {
 					const size_t tag_size = m_pAPETag->GetTagSize();
-					Seek(endpos - tag_size);
-					BYTE *p = DNew BYTE[tag_size];
-					if (ByteRead(p, tag_size) == S_OK) {
-						m_pAPETag->ReadTags(p, tag_size);
+					if (m_pID3Tag) {
+						m_pAPETag.reset();
+					} else {
+						Seek(endpos - tag_size);
+						auto p = std::make_unique<BYTE[]>(tag_size);
+						if (ByteRead(p.get(), tag_size) == S_OK) {
+							m_pAPETag->ReadTags(p.get(), tag_size);
+						}
 					}
-					delete [] p;
 
 					endpos -= tag_size;
 				}
@@ -308,6 +308,50 @@ HRESULT CMpaSplitterFile::Init()
 				m_mode = mode::none;
 			}
 		}
+
+		if (m_mode == mode::none) {
+			BYTE* start = buffer.get();
+			const BYTE* end = start + size;
+			while (m_mode != mode::ac4) {
+				MOVE_TO_AC4_START_CODE(start, end);
+				if (start < end - AC4_HEADER_SIZE) {
+					startpos = m_startpos + (start - buffer.get());
+					int frame_size = ParseAC4Header(start, end - start);
+					if (frame_size == 0) {
+						start++;
+						continue;
+					}
+					if (start + frame_size + AC4_HEADER_SIZE > end) {
+						break;
+					}
+
+					BYTE* start2 = start + frame_size;
+					while (start2 + AC4_HEADER_SIZE <= end && valid_cnt < 10) {
+						frame_size = ParseAC4Header(start2, end - start2);
+						if (frame_size == 0) {
+							valid_cnt = 0;
+							m_mode = mode::none;
+							start++;
+							break;
+						}
+
+						valid_cnt++;
+						m_mode = mode::ac4;
+						if (start2 + frame_size >= end) {
+							break;
+						}
+
+						start2 += frame_size;
+					}
+				}
+				else {
+					break;
+				}
+			}
+			if (valid_cnt < 3) {
+				m_mode = mode::none;
+			}
+		}
 	}
 
 	if (m_mode == mode::none) {
@@ -322,8 +366,14 @@ HRESULT CMpaSplitterFile::Init()
 		Read(m_mpahdr, MPA_HEADER_SIZE, &m_mt, true);
 	} else if (m_mode == mode::mp4a) {
 		Read(m_aachdr, ADTS_HEADER_SIZE + 64, &m_mt, false);
-	} else {
+	} else if (m_mode == mode::latm) {
 		Read(m_latmhdr, 32, &m_mt);
+	} else {
+		Read(m_ac4hdr, 128, &m_mt);
+		if (m_ac4hdr.objectCoding) {
+			DLog(L"CMpaSplitterFile::Init() : AC4 stream with object coding is not supported in the decoder, ignore it.");
+			return E_FAIL;
+		}
 	}
 
 	if (m_mode == mode::mpa) {
@@ -363,6 +413,8 @@ HRESULT CMpaSplitterFile::Init()
 		m_coefficient = 10000000.0 * (GetLength() - m_startpos) * m_aachdr.FrameSamples / m_aachdr.Samplerate;
 	} else if (m_mode == mode::latm) {
 		m_coefficient = 10000000.0 * (GetLength() - m_startpos) * m_latmhdr.FrameSamples / m_latmhdr.samplerate;
+	} else if (m_mode == mode::ac4) {
+		m_coefficient = 10000000.0 * (GetLength() - m_startpos) * m_ac4hdr.FrameSamples / m_ac4hdr.samplerate;
 	}
 
 	int FrameSize;
@@ -455,6 +507,25 @@ bool CMpaSplitterFile::Sync(int& FrameSize, REFERENCE_TIME& rtDuration, int limi
 					return true;
 				}
 			} else {
+				break;
+			}
+		}
+	} else if (m_mode == mode::ac4) {
+		while (GetPos() <= endpos - AC4_HEADER_SIZE) {
+			ac4hdr h;
+
+			auto pos = GetPos();
+			if (Read(h, (int)(endpos - GetPos()), nullptr, true)) {
+				if (m_ac4hdr == h) {
+					AdjustDuration(h.FrameSize);
+
+					FrameSize = h.FrameSize;
+					rtDuration = h.rtDuration;
+
+					return true;
+				}
+			}
+			else {
 				break;
 			}
 		}

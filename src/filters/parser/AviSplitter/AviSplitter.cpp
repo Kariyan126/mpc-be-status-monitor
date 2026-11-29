@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -66,7 +66,7 @@ int g_cTemplates = std::size(g_Templates);
 
 STDAPI DllRegisterServer()
 {
-	const std::list<CString> chkbytes = {
+	const std::vector<LPCWSTR> chkbytes = {
 		L"0,4,,52494646,8,4,,41564920", // 'RIFF....AVI '
 		L"0,4,,52494646,8,4,,41564958", // 'RIFF....AVIX'
 		L"0,4,,52494646,8,4,,414D5620", // 'RIFF....AMV '
@@ -399,9 +399,14 @@ HRESULT CAviSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 				case FCC('MPNG'):
 					mt.subtype = MEDIASUBTYPE_PNG;
 					break;
+				case FCC('NV21'):
+				case FCC('y408'):
+					mt.subtype = MEDIASUBTYPE_LAV_RAWVIDEO;
+					break;
 				case FCC('DXSB'):
 				case FCC('DXSA'):
 					label = L"XSub";
+					[[fallthrough]];
 				default:
 					mt.subtype = FOURCCMap(pbmi->biCompression);
 			}
@@ -422,6 +427,7 @@ HRESULT CAviSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 			// building a special media type
 			switch (pbmi->biCompression) {
 				case FCC('HM10'):
+				case FCC('HEVC'):
 					{
 						CBaseSplitterFileEx::hevchdr h;
 						ParseHeader(h, m_pFile.get(), s, mts, AvgTimePerFrame, headerAspect);
@@ -476,9 +482,8 @@ HRESULT CAviSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 					}
 					break;
 				case FCC('AV01'): {
-						__int64 pos = m_pFile->GetPos();
+						const __int64 pos = m_pFile->GetPos();
 						if (s->cs.size()) {
-							__int64 pos = m_pFile->GetPos();
 							for (size_t i = 0; i < s->cs.size() - 1; i++) {
 								if (s->cs[i].orgsize > 8) {
 									m_pFile->Seek(s->cs[i].filepos);
@@ -523,9 +528,8 @@ HRESULT CAviSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 					}
 					break;
 				case FCC('VP90'): {
-						__int64 pos = m_pFile->GetPos();
+						const __int64 pos = m_pFile->GetPos();
 						if (s->cs.size()) {
-							__int64 pos = m_pFile->GetPos();
 							for (size_t i = 0; i < s->cs.size() - 1; i++) {
 								if (s->cs[i].orgsize > 8) {
 									m_pFile->Seek(s->cs[i].filepos);
@@ -762,9 +766,9 @@ HRESULT CAviSplitterFilter::CreateOutputs(IAsyncReader* pAsyncReader)
 		//stop check this pin. Not sure the reason exactly. but it happens.
 		//If you know why, please emailto: tomasen@gmail.com
 		if (s->strn.IsEmpty()) {
-			name.Format(L"%s %u", label, i);
+			name.Format(L"%s %zu", label, i);
 		} else {
-			name.Format(L"%s (%s %u)", UTF8orLocalToWStr(s->strn), label, i);
+			name.Format(L"%s (%s %zu)", UTF8orLocalToWStr(s->strn), label, i);
 		}
 
 		HRESULT hr;

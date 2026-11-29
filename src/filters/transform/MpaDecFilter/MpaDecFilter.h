@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -32,6 +32,8 @@
 #include "FFAudioDecoder.h"
 #include "AC3Encoder.h"
 #include "FloatingAverage.h"
+
+#include "PackerMAT.h"
 
 #define MPCAudioDecName L"MPC Audio Decoder"
 
@@ -87,6 +89,8 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 
 		// E-AC3 Bitstreaming
 		struct {
+			bool sync;
+
 			int count;
 			int repeat;
 			int samples;
@@ -97,21 +101,10 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 			}
 		} EAC3State;
 
-		// TrueHD Bitstreaming
+		// TrueHD/MLP Bitstreaming
 		struct {
 			bool sync;
-
-			bool init;
-			int ratebits;
-
-			uint16_t prev_frametime;
-			bool prev_frametime_valid;
-
-			uint32_t mat_framesize;
-			uint32_t prev_mat_framesize;
-
-			DWORD padding;
-			std::vector<BYTE> paddingData;
+			CPackerMAT packerMAT;
 		} TrueHDMATState;
 
 		void Clear()
@@ -119,7 +112,9 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 			size = 0;
 			count = 0;
 			EAC3State = {};
-			TrueHDMATState = {};
+
+			TrueHDMATState.sync = false;
+			TrueHDMATState.packerMAT.Clear();
 		}
 	} m_hdmi_bitstream = {};
 
@@ -135,6 +130,8 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 	BOOL            m_bNeedSyncPoint = FALSE;
 
 	BYTE            m_DTSHDProfile = 0;
+
+	bool            m_bAtmos = false;
 
 	REFERENCE_TIME  m_rtStartInput;
 	REFERENCE_TIME  m_rtStopInput;
@@ -162,7 +159,7 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 	CMixer m_Mixer;
 	std::vector<float> m_encbuff;
 	CAC3Encoder m_AC3Enc;
-	HRESULT AC3Encode(BYTE* pBuff, const size_t size, REFERENCE_TIME rtStartInput, const SampleFormat sfmt, const DWORD nSamplesPerSec, const WORD nChannels, const DWORD dwChannelMask);
+	HRESULT AC3Encode(const BYTE* pBuff, const size_t size, REFERENCE_TIME rtStartInput, const SampleFormat sfmt, const DWORD nSamplesPerSec, const WORD nChannels, const DWORD dwChannelMask);
 
 	BOOL ProcessBitstream(enum AVCodecID nCodecId, HRESULT& hr, BOOL bEOF = FALSE);
 
@@ -173,10 +170,6 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 	HRESULT ProcessAC3_SPDIF();
 	HRESULT ProcessEAC3_SPDIF(BOOL bEOF = FALSE);
 
-	void MATWriteHeader();
-	void MATWritePadding();
-	void MATAppendData(const BYTE *p, int size);
-	int MATFillDataBuffer(const BYTE *p, int size, bool padding = false);
 	HRESULT MATDeliverPacket();
 	HRESULT ProcessTrueHD_SPDIF();
 	HRESULT ProcessMLP_SPDIF();
@@ -191,7 +184,7 @@ class __declspec(uuid("3D446B6F-71DE-4437-BE15-8CE47174340F"))
 	HRESULT ProcessPCMfloatLE();
 
 	HRESULT GetDeliveryBuffer(IMediaSample** pSample, BYTE** pData);
-	HRESULT Deliver(BYTE* pBuff, const size_t size, const REFERENCE_TIME rtStartInput, const SampleFormat sfmt, const DWORD nSamplesPerSec, const WORD nChannels, DWORD dwChannelMask = 0);
+	HRESULT Deliver(const BYTE* pBuff, const size_t size, const REFERENCE_TIME rtStartInput, const SampleFormat sfmt, const DWORD nSamplesPerSec, const WORD nChannels, DWORD dwChannelMask = 0);
 	HRESULT DeliverBitstream(BYTE* pBuff, const int size, const REFERENCE_TIME rtStartInput, const WORD type, const int sample_rate, const int samples);
 	HRESULT ReconnectOutput(int nSamples, CMediaType& mt);
 	CMediaType CreateMediaType(MPCSampleFormat sf, DWORD nSamplesPerSec, WORD nChannels, DWORD dwChannelMask = 0);

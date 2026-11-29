@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -134,7 +134,14 @@ ImplodeEsc(const std::list<T>& sl, const SEP sep, const SEP esc = '\\')
 	return ret;
 }
 
-extern DWORD    CharSetToCodePage(DWORD dwCharSet);
+extern UINT CharSetToCodePage(const UINT charSet);
+extern UINT CodePageToCharSet(const UINT codePage);
+
+// Returns the current Windows ANSI code page (ACP) identifier for the operating system.
+// However, unlike GetACP(), it is not affected by the activeCodePage setting in the application manifest.
+extern UINT GetSystemCodePage();
+
+inline UINT ExpandCodePage(const UINT codePage) { return (codePage == CP_ACP) ? GetSystemCodePage() : codePage; }
 
 extern CStringA UrlEncode(const CStringA& str_in, const bool bArg = false);
 extern CStringA UrlDecode(const CStringA& str_in);
@@ -149,7 +156,7 @@ extern CStringA WStrToUTF8(LPCWSTR lpWideCharStr);
 extern CStringW ConvertToWStr(LPCSTR lpMultiByteStr, UINT CodePage);
 extern CStringW UTF8ToWStr(LPCSTR lpUTF8Str);
 extern CStringW AltUTF8ToWStr(LPCSTR lpUTF8Str);
-extern CStringW UTF8orLocalToWStr(LPCSTR lpMultiByteStr);
+extern CStringW UTF8orLocalToWStr(LPCSTR lpMultiByteStr, UINT CodePage = CP_ACP);
 
 void FixFilename(CStringW& str);
 void EllipsisText(CStringW& text, const int maxlen);
@@ -187,24 +194,44 @@ T& FastTrim(T& str)
 	return FastTrimRight(str).TrimLeft();
 }
 
-inline bool StartsWith(const CStringA& str, const char* prefix, int pos = 0)
+inline bool StartsWith(const char* str, const char* prefix, int pos = 0)
 {
-	return strncmp(str.GetString() + pos, prefix, std::char_traits<char>::length(prefix)) == 0;
+	return strncmp(str + pos, prefix, std::char_traits<char>::length(prefix)) == 0;
 }
 
-inline bool StartsWith(const CStringW& str, const wchar_t* prefix, int pos = 0)
+inline bool StartsWith(const wchar_t* str, const wchar_t* prefix, int pos = 0)
 {
-	return wcsncmp(str.GetString() + pos, prefix, std::char_traits<wchar_t>::length(prefix)) == 0;
+	return wcsncmp(str + pos, prefix, std::char_traits<wchar_t>::length(prefix)) == 0;
 }
 
-inline bool StartsWithNoCase(const CStringA& str, const char* prefix, int pos = 0)
+inline bool StartsWithNoCase(const char* str, const char* prefix, int pos = 0)
 {
-	return _strnicmp(str.GetString() + pos, prefix, std::char_traits<char>::length(prefix)) == 0;
+	return _strnicmp(str + pos, prefix, std::char_traits<char>::length(prefix)) == 0;
 }
 
-inline bool StartsWithNoCase(const CStringW& str, const wchar_t* prefix, int pos = 0)
+inline bool StartsWithNoCase(const wchar_t* str, const wchar_t* prefix, int pos = 0)
 {
-	return _wcsnicmp(str.GetString() + pos, prefix, std::char_traits<wchar_t>::length(prefix)) == 0;
+	return _wcsnicmp(str + pos, prefix, std::char_traits<wchar_t>::length(prefix)) == 0;
+}
+
+inline bool StartsWithStep(const char*& str, const char* prefix)
+{
+	const size_t len = std::char_traits<char>::length(prefix);
+	if (strncmp(str, prefix, len) == 0) {
+		str += len;
+		return true;
+	}
+	return false;
+}
+
+inline bool StartsWithStep(const wchar_t*& str, const wchar_t* prefix)
+{
+	const size_t len = std::char_traits<wchar_t>::length(prefix);
+	if (wcsncmp(str, prefix, len) == 0) {
+		str += len;
+		return true;
+	}
+	return false;
 }
 
 inline bool EndsWith(const CStringA& str, const char* suffix)

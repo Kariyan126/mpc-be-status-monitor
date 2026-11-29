@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2025 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -26,15 +26,14 @@
 #include <Tlhelp32.h>
 #include "MainFrm.h"
 #include "Misc.h"
+#include "controls/DarkTheme.h"
 #include <winternl.h>
-#include <psapi.h>
 #include "Ifo.h"
 #include "MultiMonitor.h"
 #include "DSUtil/SysVersion.h"
 #include "DSUtil/FileHandle.h"
 #include "DSUtil/FileVersion.h"
 #include "DSUtil/GUIDString.h"
-#include <winddk/ntddcdvd.h>
 #include <ExtLib/Detours/src/detours.h>
 #include <afxsock.h>
 #include "UpdateChecker.h"
@@ -50,6 +49,7 @@ extern "C" {
 #define MPC_FAVORITES_FILENAME "favorites.mpc_lst"
 
 const LanguageResource CMPlayerCApp::languageResources[] = {
+	{ID_LANGUAGE_ARABIC,				1025,	L"Arabic",					L"ar",	L"ara"},
 	{ID_LANGUAGE_ARMENIAN,				1067,	L"Armenian",				L"hy",	L"arm"},
 	{ID_LANGUAGE_BASQUE,				1069,	L"Basque",					L"eu",	L"baq"},
 	{ID_LANGUAGE_BELARUSIAN,			1059,	L"Belarusian",				L"by",	L"bel"},
@@ -73,13 +73,15 @@ const LanguageResource CMPlayerCApp::languageResources[] = {
 	{ID_LANGUAGE_PORTUGUESE_BR,			1046,	L"Portuguese (Brazil)",		L"br",	L"por"},
 	{ID_LANGUAGE_ROMANIAN,				1048,	L"Romanian",				L"ro",	L"ron"},
 	{ID_LANGUAGE_RUSSIAN,				1049,	L"Russian",					L"ru",	L"rus"},
-	{ID_LANGUAGE_SLOVAK,				1053,	L"Slovak",					L"sk",	L"slo"},
+	{ID_LANGUAGE_SLOVAK,				1051,	L"Slovak",					L"sk",	L"slo"},
 	{ID_LANGUAGE_SLOVENIAN,				1060,	L"Slovenian",				L"sl",	L"slv"},
-	{ID_LANGUAGE_SWEDISH,				1051,	L"Swedish",					L"sv",	L"swe"},
+	{ID_LANGUAGE_SWEDISH,				1053,	L"Swedish",					L"sv",	L"swe"},
 	{ID_LANGUAGE_SPANISH,				1034,	L"Spanish",					L"es",	L"spa"},
 	{ID_LANGUAGE_TURKISH,				1055,	L"Turkish",					L"tr",	L"tur"},
 	{ID_LANGUAGE_UKRAINIAN,				1058,	L"Ukrainian",				L"ua",	L"ukr"},
+	{ID_LANGUAGE_VIETNAMESE,			1066,	L"Vietnamese",				L"vi",	L"vie"},
 };
+// LANGIDs: https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/available-language-packs-for-windows
 
 const size_t CMPlayerCApp::languageResourcesCount = std::size(CMPlayerCApp::languageResources);
 
@@ -176,6 +178,10 @@ CMPlayerCApp::CMPlayerCApp()
 
 CMPlayerCApp::~CMPlayerCApp()
 {
+	if (m_hNTDLL) {
+		FreeLibrary(m_hNTDLL);
+	}
+
 	// Wait for any pending I/O operations to be canceled
 	while (WAIT_IO_COMPLETION == SleepEx(0, TRUE));
 }
@@ -772,12 +778,12 @@ BOOL CMPlayerCApp::InitInstance()
 	DetourAttach(&(PVOID&)Real_mixerSetControlDetails, (PVOID)Mine_mixerSetControlDetails);
 	DetourAttach(&(PVOID&)Real_DeviceIoControl, (PVOID)Mine_DeviceIoControl);
 
-	HMODULE hNTDLL = LoadLibraryW(L"ntdll.dll");
+	m_hNTDLL = LoadLibraryW(L"ntdll.dll");
 
 #if 0
 #ifndef _DEBUG // Disable NtQueryInformationProcess in debug (prevent VS debugger to stop on crash address)
-	if (hNTDLL) {
-		Real_NtQueryInformationProcess = (decltype(Real_NtQueryInformationProcess))GetProcAddress (hNTDLL, "NtQueryInformationProcess");
+	if (m_hNTDLL) {
+		Real_NtQueryInformationProcess = (decltype(Real_NtQueryInformationProcess))GetProcAddress (m_hNTDLL, "NtQueryInformationProcess");
 
 		if (Real_NtQueryInformationProcess) {
 			DetourAttach(&(PVOID&)Real_NtQueryInformationProcess, (PVOID)Mine_NtQueryInformationProcess);
@@ -916,6 +922,11 @@ BOOL CMPlayerCApp::InitInstance()
 	if (m_s.nCLSwitches & CLSW_ADMINOPTION) {
 		m_bRunAdmin = true;
 		m_s.LoadFormats(true);
+		// This elevated instance only loads the Formats settings, so bUseDarkTheme would stay at
+		// its default (dark) and the dialog would appear dark even when the user turned the dark
+		// theme off. Load the flag so the elevated Formats dialog matches the chosen theme.
+		AfxGetProfile().ReadBool(IDS_R_THEME, IDS_RS_USEDARKTHEME, m_s.bUseDarkTheme);
+		AfxGetProfile().ReadBool(IDS_R_THEME, IDS_RS_DARKDIALOGS, m_s.bDarkDialogs);
 
 		switch (m_s.iAdminOption) {
 			case CPPageFormats::IDD : {
@@ -1072,10 +1083,6 @@ BOOL CMPlayerCApp::InitInstance()
 	if (m_s.bWinLirc) {
 		m_s.WinLircClient.Connect(m_s.strWinLircAddr);
 	}
-	m_s.UIceClient.SetHWND(m_pMainWnd->m_hWnd);
-	if (m_s.bUIce) {
-		m_s.UIceClient.Connect(m_s.strUIceAddr);
-	}
 
 	if (m_s.bUpdaterAutoCheck && m_s.slFiles.empty() && !m_s.fLaunchfullscreen) {
 		if (UpdateChecker::IsTimeToAutoUpdate(m_s.nUpdaterDelay, m_s.tUpdaterLastCheck)) {
@@ -1089,9 +1096,9 @@ BOOL CMPlayerCApp::InitInstance()
 	pFrame->SetFocus();
 
 	// set HIGH I/O Priority for better playback perfomance
-	if (hNTDLL) {
+	if (m_hNTDLL) {
 		typedef NTSTATUS (WINAPI *FUNC_NTSETINFORMATIONPROCESS)(HANDLE, ULONG, PVOID, ULONG);
-		FUNC_NTSETINFORMATIONPROCESS NtSetInformationProcess = (FUNC_NTSETINFORMATIONPROCESS)GetProcAddress(hNTDLL, "NtSetInformationProcess");
+		FUNC_NTSETINFORMATIONPROCESS NtSetInformationProcess = (FUNC_NTSETINFORMATIONPROCESS)GetProcAddress(m_hNTDLL, "NtSetInformationProcess");
 
 		if (NtSetInformationProcess && SetPrivilege(SE_INC_BASE_PRIORITY_NAME)) {
 			ULONG IoPriority = 3;
@@ -1099,9 +1106,6 @@ BOOL CMPlayerCApp::InitInstance()
 			NTSTATUS NtStatus = NtSetInformationProcess(GetCurrentProcess(), ProcessIoPriority, &IoPriority, sizeof(ULONG));
 			DLog(L"Set I/O Priority - %d", NtStatus);
 		}
-
-		FreeLibrary(hNTDLL);
-		hNTDLL = nullptr;
 	}
 
 	m_mutexOneInstance.Release();
@@ -1258,42 +1262,24 @@ void CMPlayerCApp::UnregisterHotkeys()
 UINT CMPlayerCApp::GetVKFromAppCommand(UINT nAppCommand)
 {
 	switch (nAppCommand) {
-		case APPCOMMAND_BROWSER_BACKWARD	:
-			return VK_BROWSER_BACK;
-		case APPCOMMAND_BROWSER_FORWARD		:
-			return VK_BROWSER_FORWARD;
-		case APPCOMMAND_BROWSER_REFRESH		:
-			return VK_BROWSER_REFRESH;
-		case APPCOMMAND_BROWSER_STOP		:
-			return VK_BROWSER_STOP;
-		case APPCOMMAND_BROWSER_SEARCH		:
-			return VK_BROWSER_SEARCH;
-		case APPCOMMAND_BROWSER_FAVORITES	:
-			return VK_BROWSER_FAVORITES;
-		case APPCOMMAND_BROWSER_HOME		:
-			return VK_BROWSER_HOME;
-		case APPCOMMAND_VOLUME_MUTE			:
-			return VK_VOLUME_MUTE;
-		case APPCOMMAND_VOLUME_DOWN			:
-			return VK_VOLUME_DOWN;
-		case APPCOMMAND_VOLUME_UP			:
-			return VK_VOLUME_UP;
-		case APPCOMMAND_MEDIA_NEXTTRACK		:
-			return VK_MEDIA_NEXT_TRACK;
-		case APPCOMMAND_MEDIA_PREVIOUSTRACK	:
-			return VK_MEDIA_PREV_TRACK;
-		case APPCOMMAND_MEDIA_STOP			:
-			return VK_MEDIA_STOP;
-		case APPCOMMAND_MEDIA_PLAY_PAUSE	:
-			return VK_MEDIA_PLAY_PAUSE;
-		case APPCOMMAND_LAUNCH_MAIL			:
-			return VK_LAUNCH_MAIL;
-		case APPCOMMAND_LAUNCH_MEDIA_SELECT	:
-			return VK_LAUNCH_MEDIA_SELECT;
-		case APPCOMMAND_LAUNCH_APP1			:
-			return VK_LAUNCH_APP1;
-		case APPCOMMAND_LAUNCH_APP2			:
-			return VK_LAUNCH_APP2;
+		case APPCOMMAND_BROWSER_BACKWARD:    return VK_BROWSER_BACK;
+		case APPCOMMAND_BROWSER_FORWARD:     return VK_BROWSER_FORWARD;
+		case APPCOMMAND_BROWSER_REFRESH:     return VK_BROWSER_REFRESH;
+		case APPCOMMAND_BROWSER_STOP:        return VK_BROWSER_STOP;
+		case APPCOMMAND_BROWSER_SEARCH:      return VK_BROWSER_SEARCH;
+		case APPCOMMAND_BROWSER_FAVORITES:   return VK_BROWSER_FAVORITES;
+		case APPCOMMAND_BROWSER_HOME:        return VK_BROWSER_HOME;
+		case APPCOMMAND_VOLUME_MUTE:         return VK_VOLUME_MUTE;
+		case APPCOMMAND_VOLUME_DOWN:         return VK_VOLUME_DOWN;
+		case APPCOMMAND_VOLUME_UP:           return VK_VOLUME_UP;
+		case APPCOMMAND_MEDIA_NEXTTRACK:     return VK_MEDIA_NEXT_TRACK;
+		case APPCOMMAND_MEDIA_PREVIOUSTRACK: return VK_MEDIA_PREV_TRACK;
+		case APPCOMMAND_MEDIA_STOP:          return VK_MEDIA_STOP;
+		case APPCOMMAND_MEDIA_PLAY_PAUSE:    return VK_MEDIA_PLAY_PAUSE;
+		case APPCOMMAND_LAUNCH_MAIL:         return VK_LAUNCH_MAIL;
+		case APPCOMMAND_LAUNCH_MEDIA_SELECT: return VK_LAUNCH_MEDIA_SELECT;
+		case APPCOMMAND_LAUNCH_APP1:         return VK_LAUNCH_APP1;
+		case APPCOMMAND_LAUNCH_APP2:         return VK_LAUNCH_APP2;
 	}
 
 	return 0;
@@ -1470,29 +1456,6 @@ void CWinLircClient::OnCommand(CStringA str)
 	}
 }
 
-// CUIceClient
-
-CUIceClient::CUIceClient()
-{
-}
-
-void CUIceClient::OnCommand(CStringA str)
-{
-	DLog(L"CUIceClient (OnCommand): %s", CString(str));
-
-	CStringA cmd;
-	int i = 0, j = 0;
-	for (CStringA token = str.Tokenize("|", i);
-			!token.IsEmpty();
-			token = str.Tokenize("|", i), j++) {
-		if (j == 0) {
-			cmd = token;
-		} else if (j == 1) {
-			ExecuteCommand(cmd, strtol(token, nullptr, 16));
-		}
-	}
-}
-
 void CMPlayerCApp::OnHelpShowcommandlineswitches()
 {
 	ShowCmdlnSwitches();
@@ -1574,6 +1537,9 @@ void CMPlayerCApp::SetLanguage(int nLanguage, bool bSave/* = true*/)
 					s.iLanguage = nLanguage;
 				}
 			} else {
+				// Dark-theme this box (it fires during early startup, before the persistent message-box
+				// hook is installed in CMainFrame::OnCreate, so the RAII guard installs a scoped one).
+				DarkTheme::CDarkMessageBoxHook mbHook;
 				// This message should stay in English!
 				MessageBoxW(nullptr, L"Your language pack will not work with this version. Please download a compatible one from the MPC-BE homepage.",
 					L"MPC-BE", MB_OK);
@@ -1628,3 +1594,44 @@ CRenderersSettings& GetRenderersSettings()
 {
 	return AfxGetAppSettings().m_VRSettings;
 }
+
+#if _MSC_PLATFORM_TOOLSET > 143 && (defined(_M_X64) || defined(_M_AMD64))
+// Win7 compat shim: VS 2026 toolset links CreateFile2 (Win8+) through std::filesystem, which breaks loading on Win7.
+// We provide the import symbol ourselves and fall back to CreateFileW.
+
+using CreateFile2_t = HANDLE(WINAPI*)(LPCWSTR, DWORD, DWORD, DWORD, LPCREATEFILE2_EXTENDED_PARAMETERS);
+
+static HANDLE WINAPI CreateFile2_Wrapper(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
+										 DWORD dwCreationDisposition, LPCREATEFILE2_EXTENDED_PARAMETERS pCreateExParams)
+{
+	static CreateFile2_t realCreateFile2 = reinterpret_cast<CreateFile2_t>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CreateFile2"));
+	if (realCreateFile2) {
+		return realCreateFile2(lpFileName, dwDesiredAccess, dwShareMode,
+							   dwCreationDisposition, pCreateExParams);
+	} else {
+		DWORD dwFlagsAndAttributes = 0;
+		LPSECURITY_ATTRIBUTES lpSecurityAttributes = nullptr;
+		HANDLE hTemplateFile = nullptr;
+
+		if (pCreateExParams) {
+			if (pCreateExParams->dwSize < sizeof(*pCreateExParams)) {
+				SetLastError(ERROR_INVALID_PARAMETER);
+				return INVALID_HANDLE_VALUE;
+			}
+
+			dwFlagsAndAttributes = pCreateExParams->dwFileAttributes | pCreateExParams->dwFileFlags;
+
+			if (pCreateExParams->dwSecurityQosFlags != 0) {
+				dwFlagsAndAttributes |= SECURITY_SQOS_PRESENT | pCreateExParams->dwSecurityQosFlags;
+			}
+
+			lpSecurityAttributes = pCreateExParams->lpSecurityAttributes;
+			hTemplateFile = pCreateExParams->hTemplateFile;
+		}
+
+		return CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+	}
+}
+
+extern "C" CreateFile2_t __imp_CreateFile2 = &CreateFile2_Wrapper;
+#endif

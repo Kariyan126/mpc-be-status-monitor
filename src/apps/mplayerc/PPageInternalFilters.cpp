@@ -1,6 +1,6 @@
 /*
  * (C) 2003-2006 Gabest
- * (C) 2006-2024 see Authors.txt
+ * (C) 2006-2026 see Authors.txt
  *
  * This file is part of MPC-BE.
  *
@@ -60,7 +60,7 @@ static filter_t s_source_filters[] = {
 	{L"Std input",					SOURCE_FILTER, SRC_STDINPUT,		0},
 	{L"TAK",						SOURCE_FILTER, SRC_TAK,				0},
 	{L"TTA",						SOURCE_FILTER, SRC_TTA,				0},
-	{L"WAV/Wave64",					SOURCE_FILTER, SRC_WAV,				0},
+	{L"WAV/Wave64/RF64",			SOURCE_FILTER, SRC_WAV,				0},
 	{L"WavPack",					SOURCE_FILTER, SRC_WAVPACK,			0},
 	{L"UDP/HTTP",					SOURCE_FILTER, SRC_UDP,				0},
 	{L"DVR Video",					SOURCE_FILTER, SRC_DVR,				0},
@@ -106,12 +106,13 @@ static filter_t s_video_decoders[] = {
 	{L"WMV1/2/3",					VIDEO_DECODER, VDEC_WMV,			0},
 	{L"Xvid/MPEG-4",				VIDEO_DECODER, VDEC_XVID,			0},
 	{L"RealVideo",					VIDEO_DECODER, VDEC_REAL,			0},
-	{L"Uncompressed video (v210, V410, Y8, I420, \x2026)", VIDEO_DECODER, VDEC_UNCOMPRESSED, 0},
+	{L"Uncompressed video (v210, Y8, I420, \x2026)", VIDEO_DECODER, VDEC_UNCOMPRESSED, 0},
 };
 
 static filter_t s_audio_decoders[] = {
 	{L"AAC",						AUDIO_DECODER, ADEC_AAC,			0},
 	{L"AC3/E-AC3/TrueHD/MLP",		AUDIO_DECODER, ADEC_AC3,			0},
+	{L"AC-4 (Experimental)",		AUDIO_DECODER, ADEC_AC4,			0},
 	{L"ALAC",						AUDIO_DECODER, ADEC_ALAC,			0},
 	{L"ALS",						AUDIO_DECODER, ADEC_ALS,			0},
 	{L"AMR",						AUDIO_DECODER, ADEC_AMR,			0},
@@ -144,9 +145,9 @@ static filter_t s_audio_decoders[] = {
 	{L"Other PCM/ADPCM",			AUDIO_DECODER, ADEC_PCM_ADPCM,		0},
 };
 
-IMPLEMENT_DYNAMIC(CPPageInternalFiltersListBox, CCheckListBox)
+IMPLEMENT_DYNAMIC(CPPageInternalFiltersListBox, CDarkCheckListBox)
 CPPageInternalFiltersListBox::CPPageInternalFiltersListBox(int n)
-	: CCheckListBox()
+	: CDarkCheckListBox()
 	, m_n(n)
 {
 	for (int i = 0; i < FILTER_TYPE_NB; i++) {
@@ -180,7 +181,7 @@ INT_PTR CPPageInternalFiltersListBox::OnToolHitTest(CPoint point, TOOLINFO* pTI)
 	return pTI->uId;
 }
 
-BEGIN_MESSAGE_MAP(CPPageInternalFiltersListBox, CCheckListBox)
+BEGIN_MESSAGE_MAP(CPPageInternalFiltersListBox, CDarkCheckListBox)
 	ON_NOTIFY_EX_RANGE(TTN_NEEDTEXTW, 0, 0xFFFF, OnToolTipNotify)
 	ON_WM_RBUTTONDOWN()
 END_MESSAGE_MAP()

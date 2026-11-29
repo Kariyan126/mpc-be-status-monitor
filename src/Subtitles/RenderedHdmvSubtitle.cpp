@@ -57,6 +57,7 @@ CRenderedHdmvSubtitle::CRenderedHdmvSubtitle(CCritSec* pLock)
 	, m_lcid(0)
 	, m_nType(ST_HDMV)
 	, m_pSub(nullptr)
+	, m_bLoadFromFile(true)
 {
 }
 
@@ -122,7 +123,10 @@ STDMETHODIMP CRenderedHdmvSubtitle::Render(SubPicDesc& spd, REFERENCE_TIME rt, d
 	CAutoLock cAutoLock(&m_csCritSec);
 
 	const HRESULT hr = m_pSub->Render(spd, rt, bbox);
-	m_pSub->CleanOld(rt - 60*10000000i64); // Cleanup subtitles older than 1 minute ...
+
+	if (!m_bLoadFromFile) {
+		m_pSub->CleanOld(rt - 60*10000000i64); // Cleanup subtitles older than 1 minute ...
+	}
 
 	return hr;
 }
@@ -188,23 +192,23 @@ STDMETHODIMP CRenderedHdmvSubtitle::Reload()
 
 STDMETHODIMP CRenderedHdmvSubtitle::SetSourceTargetInfo(LPCWSTR yuvMatrix, LPCWSTR inputRange, LPCWSTR outpuRange)
 {
-	ColorConvert::convertType convertType = ColorConvert::convertType::DEFAULT;
+	ColorConvert::ConvertType convertType = ColorConvert::ConvertType::TV_2_TV;
 
 
 	if (wcscmp(inputRange, L"TV") == 0) {
 		if (wcscmp(outpuRange, L"TV") == 0) {
-			convertType = ColorConvert::convertType::TV_2_TV;
+			convertType = ColorConvert::ConvertType::TV_2_TV;
 		}
 		else if (wcscmp(outpuRange, L"PC") == 0) {
-			convertType = ColorConvert::convertType::TV_2_PC;
+			convertType = ColorConvert::ConvertType::TV_2_PC;
 		}
 	}
 	else if (wcscmp(inputRange, L"PC") == 0) {
 		if (wcscmp(outpuRange, L"PC") == 0) {
-			convertType = ColorConvert::convertType::PC_2_PC;
+			convertType = ColorConvert::ConvertType::PC_2_PC;
 		}
 		else if (wcscmp(outpuRange, L"TV") == 0) {
-			convertType = ColorConvert::convertType::PC_2_TV;
+			convertType = ColorConvert::ConvertType::PC_2_TV;
 		}
 	}
 
