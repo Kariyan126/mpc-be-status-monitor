@@ -148,118 +148,12 @@ static LPCWSTR s_strPlayerTitle = "MPC-BE "
 #endif
 	;
 
-#define WM_GET_PLAYBACK_STATE (WM_USER + 100)
-
-OAFilterState CMainFrame::GetMediaState() const
-{
-	if (m_pMC) {
-		OAFilterState state = State_Stopped;
-		if (SUCCEEDED(m_pMC->GetState(0, &state))) {
-			return state;
-		}
-	}
-	return State_Stopped;
-}
-
-// WM_GET_PLAYBACK_STATE メッセージハンドラ
-LRESULT CMainFrame::OnGetPlaybackState(WPARAM wParam, LPARAM lParam)
-{
-	OAFilterState state = GetMediaState();
-	switch (state) {
-	case State_Running: return 1;
-	case State_Paused:  return 2;
-	case State_Stopped: return 0;
-	default:            return 0;
-	}
-}
-
-#define WM_GET_CURFILENAME (WM_APP + 100)
-
-LRESULT CMainFrame::OnGetCurFileName(WPARAM wParam, LPARAM lParam)
-{
-	CStringW strFileName = GetCurFileName();
-	if (strFileName.IsEmpty()) {
-		return 0;
-	}
-
-	HWND hCaller = (HWND)wParam;
-	if (!::IsWindow(hCaller)) {
-		return 0;
-	}
-
-	CW2A utf8Str(strFileName, CP_UTF8);
-	std::string result(utf8Str);
-
-	COPYDATASTRUCT cds = {};
-	cds.dwData = WM_GET_CURFILENAME;
-	cds.cbData = static_cast<DWORD>(result.size() + 1);
-	cds.lpData = (void*)result.c_str();
-
-	::SendMessage(hCaller, WM_COPYDATA, (WPARAM)m_hWnd, (LPARAM)&cds);
-
-	return 1;
-}
-
-#define WM_GET_CURVOLUME (WM_APP + 101)
-
-LRESULT CMainFrame::OnGetCurVolume(WPARAM wParam, LPARAM lParam)
-{
-	return m_wndToolBar.GetVolume();
-}
-
-#define WM_GET_CURFILEDURATION (WM_APP + 102)
-
-LRESULT CMainFrame::OnGetCurFileDuration(WPARAM wParam, LPARAM lParam)
-{
-	HWND hCaller = (HWND)wParam;
-	if (!::IsWindow(hCaller)) {
-		return 0;
-	}
-
-	REFERENCE_TIME rtDur = GetDur();
-	if (rtDur == INVALID_TIME) return 0;
-
-	double totalSec = static_cast<double>(rtDur) / 10000000.0;
-	int hours = static_cast<int>(totalSec / 3600);
-	int minutes = static_cast<int>(fmod(totalSec, 3600) / 60);
-	double seconds = fmod(totalSec, 60);
-
-	CStringW strDuration;
-	strDuration.Format(L"%02d:%02d:%06.3f", hours, minutes, seconds);
-
-	CW2A utf8Str(strDuration, CP_UTF8);
-	std::string result(utf8Str);
-
-	COPYDATASTRUCT cds = {};
-	cds.dwData = WM_GET_CURFILEDURATION; // 識別コード
-	cds.cbData = static_cast<DWORD>(result.size() + 1);
-	cds.lpData = (void*)result.c_str();
-
-	::SendMessage(hCaller, WM_COPYDATA, (WPARAM)m_hWnd, (LPARAM)&cds);
-	return 1;
-}
-
-#define WM_SET_VOLUME (WM_APP + 103)
-
-LRESULT CMainFrame::OnSetVolume(WPARAM wParam, LPARAM lParam)
-{
-	int guiVolume = (int)wParam;
-	m_wndToolBar.SetVolume(guiVolume);
-	return 1;
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // CMainFrame
 
 IMPLEMENT_DYNAMIC(CMainFrame, CFrameWnd)
 
 BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
-	ON_MESSAGE(WM_GET_PLAYBACK_STATE, OnGetPlaybackState)
-	ON_MESSAGE(WM_GET_CURFILENAME, OnGetCurFileName)
-	ON_MESSAGE(WM_GET_CURVOLUME, OnGetCurVolume)
-	ON_MESSAGE(WM_GET_CURFILEDURATION, OnGetCurFileDuration)
-	ON_MESSAGE(WM_SET_VOLUME, OnSetVolume)
-
 	ON_MESSAGE(WM_MPCVR_SWITCH_FULLSCREEN, OnMPCVRSwitchFullscreen)
 	ON_MESSAGE(WM_DXVASTATE_CHANGE, OnDXVAStateChange)
 
@@ -5556,7 +5450,7 @@ LRESULT CMainFrame::HandleCmdLine(WPARAM wParam, LPARAM lParam)
 	s.ParseCommandLine(*cmdln);
 
 	if (s.nCLSwitches & CLSW_SLAVE) {
-		SendAPICommand(CMD_CONNECT, L"%d", PtrToInt(GetSafeHwnd()));
+		SendAPICommand(CMD_CONNECT, L"%Id", reinterpret_cast<INT_PTR>(GetSafeHwnd()));
 	}
 
 	for (const auto& filter : s.slFilters) {
@@ -18438,6 +18332,18 @@ void CMainFrame::ProcessAPICommand(COPYDATASTRUCT* pCDS)
 		case CMD_OSDSHOWMESSAGE:
 			ShowOSDCustomMessageApi((MPC_OSDDATA *)pCDS->lpData);
 			break;
+		case CMD_GETFILENAME:
+			SendFileNameToApi();
+			break;
+		case CMD_GETDURATION:
+			SendDurationToApi();
+			break;
+		case CMD_GETVOLUME:
+			SendVolumeToApi();
+			break;
+		case CMD_SET_VOLUME:
+			m_wndToolBar.SetVolume(*(int*)pCDS->lpData);
+			break;
 	}
 }
 
@@ -18903,6 +18809,32 @@ void CMainFrame::SendCurrentPositionToApi(bool fNotifySeek)
 
 		SendAPICommand(fNotifySeek ? CMD_NOTIFYSEEK : CMD_CURRENTPOSITION, strPos);
 	}
+}
+
+void CMainFrame::SendFileNameToApi() {
+	const CString fileName = GetCurFileName();
+	SendAPICommand(CMD_GETFILENAME, L"%s", fileName.GetString());
+}
+
+void CMainFrame::SendVolumeToApi()
+{
+    const int volume = m_wndToolBar.GetVolume();
+    SendAPICommand(CMD_GETVOLUME, L"%d", volume);
+}
+
+void CMainFrame::SendDurationToApi() {
+	REFERENCE_TIME rtDur = GetDur();
+	if (rtDur == INVALID_TIME) return;
+
+	double totalSec = static_cast<double>(rtDur) / 10000000.0;
+	int hours = static_cast<int>(totalSec / 3600);
+	int minutes = static_cast<int>(fmod(totalSec, 3600) / 60);
+	double seconds = fmod(totalSec, 60);
+
+	CStringW duration;
+	duration.Format(L"%02d:%02d:%06.3f", hours, minutes, seconds);
+
+	SendAPICommand(CMD_GETDURATION, L"%s", duration.GetString());
 }
 
 void CMainFrame::ShowOSDCustomMessageApi(MPC_OSDDATA *osdData)
@@ -21053,6 +20985,3 @@ void CMainFrame::SaveHistory()
 		historyFile.SaveSessionInfo(m_SessionInfo);
 	}
 }
-
-
-

@@ -398,18 +398,6 @@ public:
 		TIMER_PAUSE
 	};
 
-	afx_msg LRESULT OnGetPlaybackState(WPARAM wParam, LPARAM lParam);
-
-	OAFilterState GetMediaState() const;
-
-	afx_msg LRESULT OnGetCurFileName(WPARAM wParam, LPARAM lParam);
-
-	afx_msg LRESULT OnGetCurVolume(WPARAM wParam, LPARAM lParam);
-
-	afx_msg LRESULT OnGetCurFileDuration(WPARAM wParam, LPARAM lParam);
-
-	afx_msg LRESULT OnSetVolume(WPARAM wParam, LPARAM lParam);
-
 	void SetColorMenu();
 	void SetColorMenu(CMenu& menu);
 
@@ -1242,6 +1230,9 @@ public:
 	void		SendSubtitleTracksToApi();
 	void		SendAudioTracksToApi();
 	void		SendPlaylistToApi();
+	void		SendFileNameToApi();
+	void		SendDurationToApi();
+	void		SendVolumeToApi();
 	afx_msg void OnFileOpenDirectory();
 
 	void		SendCurrentPositionToApi(bool fNotifySeek = false);

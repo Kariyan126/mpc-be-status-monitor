@@ -264,4 +264,16 @@ enum MPCAPI_COMMAND : unsigned int {
 
 	// show host defined OSD message string
 	CMD_OSDSHOWMESSAGE      = 0xA0005000,
+
+	// Ask for the filename
+	CMD_GETFILENAME			= 0xB0000000,
+
+	// Ask for the duration
+	CMD_GETDURATION			= 0xB0000001,
+
+	// Ask for the volume
+	CMD_GETVOLUME			= 0xB0000002,
+
+	// Set the volume of app
+	CMD_SET_VOLUME			= 0xB0000003,
 };
