@@ -19068,13 +19068,13 @@ void CMainFrame::SendCurrentPositionToApi(bool fNotifySeek)
 
 void CMainFrame::SendFileNameToApi() {
 	const CString fileName = GetCurFileName();
-	SendAPICommand(CMD_GETFILENAME, L"%s", fileName.GetString());
+	SendAPICommand(CMD_FILENAME, L"%s", fileName.GetString());
 }
 
 void CMainFrame::SendVolumeToApi()
 {
     const int volume = m_wndToolBar.GetVolume();
-    SendAPICommand(CMD_GETVOLUME, L"%d", volume);
+    SendAPICommand(CMD_VOLUME, L"%d", volume);
 }
 
 void CMainFrame::SendDurationToApi() {
@@ -19089,7 +19089,7 @@ void CMainFrame::SendDurationToApi() {
 	CStringW duration;
 	duration.Format(L"%02d:%02d:%06.3f", hours, minutes, seconds);
 
-	SendAPICommand(CMD_GETDURATION, L"%s", duration.GetString());
+	SendAPICommand(CMD_DURATION, L"%s", duration.GetString());
 }
 
 void CMainFrame::ShowOSDCustomMessageApi(MPC_OSDDATA *osdData)

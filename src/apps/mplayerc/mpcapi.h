@@ -147,6 +147,21 @@ enum MPCAPI_COMMAND : unsigned int {
 	// Send information about MPC-BE closing
 	CMD_DISCONNECT          = 0x5000000B,
 
+	// Send filename in response
+	// of CMD_GETFILENAME
+	// Parameter 1 : filename
+	CMD_FILENAME			= 0x60000000,
+
+	// Send duration in response
+	// of CMD_GETDURATION
+	// Parameter 1 : duration (hh:mm:ss.fff format)
+	CMD_DURATION			= 0x60000001,
+
+	// Send volume in response
+	// of CMD_GETVOLUME
+	// Parameter 1 : volume (range : 0 to 100)
+	CMD_VOLUME				= 0x60000002,
+
 	// ==== Commands from host to MPC
 
 	// Open new file
